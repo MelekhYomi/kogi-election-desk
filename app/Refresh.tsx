@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-/** Picks up new entries every 30 seconds without clearing anything being typed. */
+/** Picks up new data every 30 seconds without clearing anything being typed. */
 export default function Refresh() {
   const router = useRouter();
   useEffect(() => {

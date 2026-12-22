@@ -2,7 +2,7 @@ import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
 import { ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
 import Shell from "../Shell";
-import Refresh from "./Refresh";
+import Refresh from "../Refresh";
 import { review } from "./actions";
 
 const MESSAGES: Record<string, string> = {
