@@ -1,11 +1,93 @@
 import { requireRole } from "@/lib/auth";
+import { userClient } from "@/lib/supabase";
+import { ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
 import Shell from "../Shell";
+import Refresh from "./Refresh";
+import { review } from "./actions";
 
-export default async function Page() {
+const MESSAGES: Record<string, string> = {
+  approved: "Approved.",
+  returned: "Returned to the agent.",
+  CHANGED: "Someone else already dealt with that entry. The list is up to date now.",
+  OWN_ENTRY: "You cannot approve your own entry. Another supervisor or admin must.",
+  NO_REASON: "Type a reason before returning an entry.",
+  failed: "That did not save. Try again.",
+};
+
+type Row = {
+  id: number; election: Election; lga: string; ward: number; registered: number; accredited: number; rejected: number;
+  votes: Record<string, number>; field_agent: string; channel: string; sheet_path: string | null;
+  status: "pending" | "approved"; entered_by: string; entered_at: string;
+};
+
+const n = (v: number) => v.toLocaleString("en-NG");
+const time = (v: string) => new Date(v).toLocaleString("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" });
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ msg?: string; lga?: string }> }) {
   const me = await requireRole("supervisor", "admin");
+  const { msg, lga = "" } = await searchParams;
+  const area = Object.hasOwn(WARDS, lga) ? lga : "";
+  const db = await userClient();
+
+  const list = (status: "pending" | "approved") => {
+    let q = db.from("reports").select("*", { count: "exact" }).eq("status", status);
+    if (area) q = q.eq("lga", area);
+    return status === "pending" ? q.order("id").limit(20) : q.order("reviewed_at", { ascending: false }).limit(10);
+  };
+  const [pending, approved, people] = await Promise.all([list("pending"), list("approved"), db.from("profiles").select("id, full_name")]);
+  const names = new Map((people.data ?? []).map((p) => [p.id, p.full_name]));
+
+  const paths = [...(pending.data ?? []), ...(approved.data ?? [])].map((r) => r.sheet_path).filter(Boolean) as string[];
+  const signed = paths.length ? (await db.storage.from("sheets").createSignedUrls(paths, 600)).data ?? [] : [];
+  const urls = new Map(signed.map((s) => [s.path, s.signedUrl]));
+
+  function card(r: Row) {
+    const total = Object.values(r.votes).reduce((a, b) => a + b, 0);
+    const url = r.sheet_path ? urls.get(r.sheet_path) : undefined;
+    return (
+      <form key={r.id} action={review} className="card">
+        <b>{ELECTIONS[r.election]} · {r.lga} · {wardLabel(r.ward)}</b>
+        <div className="mut">From {r.field_agent} by {r.channel}. Entered by {names.get(r.entered_by) || "unknown"}, {time(r.entered_at)}.</div>
+        <table><tbody>
+          {Object.entries(r.votes).sort().map(([p, v]) => <tr key={p}><td>{p}</td><td>{n(v)}</td></tr>)}
+          <tr><th>Valid votes</th><th>{n(total)}</th></tr>
+          <tr><td>Rejected</td><td>{n(r.rejected)}</td></tr>
+          <tr><td>Accredited</td><td>{n(r.accredited)}</td></tr>
+          <tr><td>Registered</td><td>{n(r.registered)}</td></tr>
+        </tbody></table>
+        {url ? <a href={url} target="_blank" rel="noreferrer">View result sheet photo</a>
+          : <p className="bad">{r.sheet_path ? "Photo could not be loaded." : "No photo. Confirm the figures another way."}</p>}
+        <input type="hidden" name="id" value={r.id} />
+        <input type="hidden" name="from" value={r.status} />
+        <input type="hidden" name="lga" value={area} />
+        <label>{r.status === "approved" ? "Reason for reopening" : "Reason (only if returning)"}<input name="reason" maxLength={200} /></label>
+        <div className="row">
+          {r.status === "pending" && <button className="pri" name="to" value="approved" disabled={r.entered_by === me.id}>Approve</button>}
+          <button name="to" value="returned">{r.status === "approved" ? "Reopen for correction" : "Return"}</button>
+        </div>
+        {r.status === "pending" && r.entered_by === me.id && <p className="mut">Your own entry: someone else must approve it.</p>}
+      </form>
+    );
+  }
+
   return (
     <Shell me={me} title="Approvals">
-      <div className="card">The approval queue will appear here.</div>
+      <Refresh />
+      {msg && MESSAGES[msg] && <p role="status" className={msg === "approved" || msg === "returned" ? "ok" : "bad"}>{MESSAGES[msg]}</p>}
+      <form className="row">
+        <select name="lga" defaultValue={area} key={area} aria-label="Local government">
+          <option value="">All local governments</option>
+          {Object.keys(WARDS).map((l) => <option key={l}>{l}</option>)}
+        </select>
+        <button>Show</button>
+      </form>
+      {(pending.error || approved.error) && <p className="bad">Could not load entries. Reload the page.</p>}
+      <h2>Waiting ({pending.count ?? 0})</h2>
+      {(pending.data as Row[] | null)?.map(card)}
+      {!pending.error && !pending.data?.length && <p className="mut">Nothing waiting.</p>}
+      <h2>Recently approved</h2>
+      {(approved.data as Row[] | null)?.map(card)}
+      {!approved.error && !approved.data?.length && <p className="mut">None yet.</p>}
     </Shell>
   );
 }
