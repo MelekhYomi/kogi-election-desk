@@ -7,7 +7,7 @@ The earlier sample-data prototype is at `/demo.html`.
 ## Setup
 
 1. Create a project at supabase.com.
-2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql` and `003_approvals.sql`.
+2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql` and `004_irev.sql`.
 3. Authentication settings: turn **off** "Allow new users to sign up".
 4. Authentication > Users > Add user: create your own account (auto-confirm it).
 5. SQL Editor: put your email in `supabase/make-first-admin.sql` and run it.

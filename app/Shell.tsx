@@ -2,12 +2,13 @@ import NavLink from "./NavLink";
 import { ROLES, type Role } from "@/lib/roles";
 import { signOut } from "./actions";
 
-const DASH = ["/client", "Dashboard"];
+const DASH = ["/client", "Dashboard"], CMP = ["/compare", "Compare"], NAT = ["/national", "National"];
+const ENTER = ["/agent", "Enter"], IREV = ["/irev", "IReV entry"], APPROVE = ["/supervisor", "Approvals"];
 const NAV: Record<Role, string[][]> = {
-  admin: [["/admin", "Users"], ["/agent", "Enter"], ["/supervisor", "Approvals"], DASH],
-  supervisor: [["/supervisor", "Approvals"], DASH],
-  agent: [],
-  client: [],
+  admin: [["/admin", "Users"], ENTER, APPROVE, IREV, DASH, CMP, NAT],
+  supervisor: [APPROVE, DASH, CMP, NAT, IREV],
+  agent: [ENTER, IREV],
+  client: [DASH, CMP, NAT],
 };
 
 export default function Shell({ me, title, children }: { me: { name: string; role: Role }; title: string; children: React.ReactNode }) {

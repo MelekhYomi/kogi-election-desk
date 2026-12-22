@@ -22,3 +22,10 @@ export const CONSTITUENCIES: Record<string, string[]> = Object.fromEntries(
 /** The contests in an election: one for President, one per seat for the National Assembly. */
 export const contests = (e: Election): Record<string, string[]> =>
   e === "president" ? { "Kogi State": Object.keys(WARDS) } : e === "senate" ? SENATE_DISTRICTS : CONSTITUENCIES;
+
+/** The other 35 states and the FCT. Kogi is added from our own figures. */
+export const OTHER_STATES = [
+  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River", "Delta", "Ebonyi", "Edo",
+  "Ekiti", "Enugu", "FCT", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kwara", "Lagos", "Nasarawa",
+  "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara",
+];
