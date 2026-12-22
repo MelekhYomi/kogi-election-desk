@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Kogi Election Desk (Prototype)</title>
+<meta name="claude:search" content="A clickable prototype of an election results desk. Users enter ward or local government figures, a supervisor approves them, and a dashboard shows unofficial totals and a comparison with a second source. All figures are sample data.">
+<style>
+:root{--bg:#f5f6f4;--card:#fff;--ink:#16201b;--mut:#5d6a63;--line:#dde2de;--acc:#0b6b46;--bad:#b3261e;--warn:#8a5a00;--a:#1f77b4;--b:#e07a14;--c:#2a9d55;--d:#8e5bb5}
+@media(prefers-color-scheme:dark){:root{--bg:#101412;--card:#1a201d;--ink:#e8ede9;--mut:#9aa8a0;--line:#2c3530;--acc:#4cc38a;--bad:#ff8a80;--warn:#f0bd5a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:12px}h1{font-size:19px;margin:0}h2{font-size:16px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0;min-width:0}
+.mut{color:var(--mut);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tag{font-size:11px;font-weight:700;border:1px solid var(--warn);color:var(--warn);border-radius:20px;padding:2px 8px}
+select,input,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0}
+button{cursor:pointer}button.on,button.pri{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mut)}label>*{color:var(--ink);font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.stat b{display:block;font-size:21px}.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.bad{color:var(--bad);font-weight:600}.ok{color:var(--acc);font-weight:600}.warn{color:var(--warn);font-weight:600}
+</style></head><body><main>
+<div class="row" style="justify-content:space-between"><h1>Kogi Election Desk</h1><span class="tag">SAMPLE DATA · UNOFFICIAL</span></div>
+<div class="mut">Prototype. Parties and figures are invented. Only INEC declares results.</div>
+<div class="row card"><label style="flex:1">Viewing as (demo switch, not a login)<select id="role"><option value="agent">Server room agent</option><option value="sup">Supervisor</option><option value="client" selected>Client (view only)</option></select></label></div>
+<nav class="row" id="tabs"></nav>
+<div id="view"></div>
+</main>
+<script>
+const W={Adavi:11,Ajaokuta:14,Ankpa:13,Bassa:10,Dekina:12,Ibaji:10,Idah:10,"Igalamela-Odolu":10,Ijumu:15,"Kabba-Bunu":15,"Kogi (KK)":11,Lokoja:10,Mopamuro:10,Ofu:11,"Ogori-Magongo":10,Okehi:11,Okene:11,Olamaboro:10,Omala:11,"Yagba East":10,"Yagba West":14};
+const LGAS=Object.keys(W);
+const SEN={"Kogi Central":["Adavi","Ajaokuta","Ogori-Magongo","Okehi","Okene"],"Kogi East":["Ankpa","Bassa","Dekina","Ibaji","Idah","Igalamela-Odolu","Ofu","Olamaboro","Omala"],"Kogi West":["Ijumu","Kabba-Bunu","Kogi (KK)","Lokoja","Mopamuro","Yagba East","Yagba West"]};
+const REP={};["Adavi|Okehi","Ankpa|Omala|Olamaboro","Bassa|Dekina","Idah|Igalamela-Odolu|Ibaji|Ofu","Ijumu|Kabba-Bunu","Ajaokuta","Lokoja|Kogi (KK)","Okene|Ogori-Magongo","Yagba East|Yagba West|Mopamuro"].forEach(s=>{const a=s.split("|");REP[a.join(" / ")]=a});
+const P=["Party A","Party B","Party C","Party D"],C=["var(--a)","var(--b)","var(--c)","var(--d)"];
+const EL={P:"Presidential",S:"Senate",R:"House of Reps"};
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const sum=a=>a.reduce((x,y)=>x+y,0),fmt=n=>n.toLocaleString("en-NG"),add=(a,b)=>a.map((v,i)=>v+b[i]);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+function seedData(){const reports=[],irev={};let id=1;
+for(const e of ["P","S","R"])LGAS.forEach((l,li)=>{irev[e+l]=[0,0,0,0];const bias=[1+rnd(),1+rnd(),.4+rnd(),.2+rnd()*.5];
+for(let w=1;w<=W[l];w++){const reg=2500+Math.floor(rnd()*3000),acc=Math.floor(reg*(.25+rnd()*.3)),rej=Math.floor(acc*.02),t=sum(bias);
+const v=bias.map(b=>Math.floor((acc-rej)*b/t*(.92+rnd()*.08)));irev[e+l]=add(irev[e+l],v);
+if(li%8===7||(li%5===4&&w>W[l]-3))continue;
+const f=v.slice();if(li%9===2&&w===1)f[1]+=Math.min(180,acc-rej-sum(f));
+reports.push({id:id++,e,l,w,reg,acc,rej,v:f,by:"Field agent "+l,via:w%2?"Phone":"Chat",st:(li%7===3&&w<3)?"pending":"ok",note:""})}})
+return{reports,irev,next:id}}
+let S,ui={role:"client",tab:"dash",e:"P",scope:"nat",kogi:"field",f:{e:"P",l:"Adavi",w:0}},msg="";
+function start(d){S=d.S||seedData();if(d.ui)ui=d.ui;document.getElementById("role").value=ui.role;render()}
+const ok=(e,ls)=>S.reports.filter(r=>r.st==="ok"&&r.e===e&&ls.includes(r.l));
+function tot(e,ls){const rs=ok(e,ls);return{v:rs.reduce((a,r)=>add(a,r.v),[0,0,0,0]),acc:sum(rs.map(r=>r.acc)),rej:sum(rs.map(r=>r.rej))}}
+function cover(e,l){const rs=ok(e,[l]);return rs.some(r=>r.w===0)?W[l]:rs.length}
+const irevTot=(e,ls)=>ls.reduce((a,l)=>add(a,S.irev[e+l]),[0,0,0,0]);
+const OTHER=[6120400,5874300,3012800,884500];
+function bars(v){const t=sum(v)||1;return P.map((p,i)=>[p,v[i],i]).sort((a,b)=>b[1]-a[1]).map(([p,n,i])=>`<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><b>${p}</b><span>${fmt(n)} · ${(n/t*100).toFixed(1)}%</span></div><div class="bar"><i style="width:${n/t*100}%;background:${C[i]}"></i></div></div>`).join("")}
+function lead(v){const s=v.map((n,i)=>[n,P[i]]).sort((a,b)=>b[0]-a[0]);return s[0][0]?`${s[0][1]} leads by ${fmt(s[0][0]-s[1][0])} votes`:"No approved figures yet"}
+const opt=(list,cur)=>list.map(([k,n])=>`<option value="${esc(k)}" ${k==cur?"selected":""}>${esc(n)}</option>`).join("");
+const elBtns=()=>`<div class="row card">${Object.entries(EL).map(([k,n])=>`<button data-el="${k}" class="${ui.e===k?"on":""}">${n}</button>`).join("")}</div>`;
+function scopes(){const a=ui.e==="P"?[["nat","National"],["kogi","Kogi State"]]:Object.keys(ui.e==="S"?SEN:REP).map(k=>["g:"+k,k]);return a.concat(LGAS.map(l=>["l:"+l,"LGA: "+l]))}
+function dash(){const list=scopes();if(!list.some(s=>s[0]===ui.scope))ui.scope=list[0][0];const s=ui.scope;
+let ls=LGAS;if(s.startsWith("l:"))ls=[s.slice(2)];if(s.startsWith("g:"))ls=(ui.e==="S"?SEN:REP)[s.slice(2)];
+let t=tot(ui.e,ls),v=t.v,extra="";
+if(s==="nat"){const k=ui.kogi==="field"?v:irevTot("P",LGAS);v=add(OTHER,k);extra=`<div class="card"><label>Kogi figures to use in national total<select id="kogi">${opt([["field","Field reports (approved)"],["irev","IReV (sample)"]],ui.kogi)}</select></label><div class="mut">Other states come from IReV only (sample). Kogi is counted once.</div></div>`}
+const done=sum(ls.map(l=>cover(ui.e,l))),all=sum(ls.map(l=>W[l]));
+const flags=ls.filter(l=>cover(ui.e,l)===W[l]&&sum(tot(ui.e,[l]).v.map((n,i)=>Math.abs(n-S.irev[ui.e+l][i])))>0);
+const missing=ls.filter(l=>!cover(ui.e,l)),pend=S.reports.filter(r=>r.e===ui.e&&ls.includes(r.l)&&r.st==="pending").length;
+return elBtns()+`<div class="card"><label>Area<select id="scope">${opt(list,s)}</select></label></div>${extra}
+<div class="grid"><div class="card stat">Kogi wards in (this area)<b>${done}/${all}</b></div><div class="card stat">Total valid votes<b>${fmt(sum(v))}</b></div><div class="card stat">Awaiting approval<b>${pend}</b></div></div>
+<div class="card"><h2>${EL[ui.e]} · ${esc(list.find(x=>x[0]===s)[1])}</h2>${bars(v)}</div>
+<div class="card"><h2>Briefing</h2><div class="mut">Rule-based stand-in for the AI agent</div><p>${lead(v)}${done<all?", with reporting incomplete":""}.</p>
+<p>${flags.length?`<span class="bad">Differs from IReV:</span> ${flags.map(esc).join(", ")}.`:"No mismatch in fully reported LGAs."}</p>${missing.length?`<p><span class="warn">Nothing approved yet:</span> ${missing.map(esc).join(", ")}.</p>`:""}</div>
+<div class="card scroll"><h2>By local government</h2><table><tr><th>LGA</th><th>Wards</th>${P.map(p=>`<th>${p}</th>`).join("")}</tr>${ls.map(l=>`<tr><td>${esc(l)}</td><td>${cover(ui.e,l)}/${W[l]}</td>${tot(ui.e,[l]).v.map(n=>`<td>${fmt(n)}</td>`).join("")}</tr>`).join("")}</table></div>`}
+function compare(){return elBtns()+`<div class="card scroll"><h2>Field reports vs IReV</h2><div class="mut">Difference = field minus IReV. Only fully reported LGAs are judged. IReV figures are simulated.</div><table><tr><th>LGA</th><th>Status</th>${P.map(p=>`<th>${p}</th>`).join("")}</tr>${LGAS.map(l=>{const full=cover(ui.e,l)===W[l],d=tot(ui.e,[l]).v.map((n,i)=>n-S.irev[ui.e+l][i]),m=d.some(x=>x);return`<tr><td>${esc(l)}</td><td class="${!full?"warn":m?"bad":"ok"}">${!full?"Incomplete":m?"Mismatch":"Match"}</td>${d.map(x=>`<td>${full?(x>0?"+":"")+fmt(x):"–"}</td>`).join("")}</tr>`}).join("")}</table></div>`}
+function entry(){const f=ui.f;const mine=S.reports.filter(r=>r.st!=="ok").slice().reverse();
+return`<form class="card" id="form"><h2>Enter a report</h2><div class="grid">
+<label>Election<select id="fe">${opt(Object.entries(EL),f.e)}</select></label>
+<label>LGA<select id="fl">${opt(LGAS.map(l=>[l,l]),f.l)}</select></label>
+<label>Level<select id="fw">${opt([[0,"Whole LGA total"]].concat(Array.from({length:W[f.l]},(_,i)=>[i+1,"Ward "+(i+1)])),f.w)}</select></label>
+<label>Field agent name<input id="by" required></label><label>Received by<select id="via">${opt([["Phone","Phone"],["Chat","Chat"]])}</select></label>
+<label>Registered voters<input id="reg" type="number" min="0" required></label><label>Accredited voters<input id="acc" type="number" min="0" required></label>
+${P.map((p,i)=>`<label>${p} votes<input id="v${i}" type="number" min="0" required></label>`).join("")}
+<label>Rejected votes<input id="rej" type="number" min="0" required></label><label>Photo of result sheet (not stored in prototype)<input id="photo" type="file" accept="image/*"></label></div>
+<p><button class="pri">Send to supervisor</button></p><div id="err" class="bad" role="alert"></div><div class="ok">${esc(msg)}</div></form>
+<div class="card"><h2>Waiting or returned</h2>${mine.slice(0,15).map(r=>`<p><b>${EL[r.e]} · ${esc(r.l)} · ${r.w?"Ward "+r.w:"LGA total"}</b><br><span class="${r.st==="returned"?"bad":"warn"}">${r.st==="returned"?"Returned: "+esc(r.note):"Waiting for supervisor"}</span></p>`).join("")||"<p>Nothing waiting.</p>"}</div>`}
+function approve(){const q=S.reports.filter(r=>r.st==="pending");return`<div class="card"><h2>Approval queue (${q.length})</h2><div class="mut">Only approved reports reach the dashboard.</div></div>${q.slice(0,20).map(r=>`<div class="card"><b>${EL[r.e]} · ${esc(r.l)} · ${r.w?"Ward "+r.w:"LGA total"}</b><div class="mut">${esc(r.by)} · ${r.via}</div><p>Registered ${fmt(r.reg)} · Accredited ${fmt(r.acc)} · Rejected ${fmt(r.rej)}<br>${P.map((p,i)=>`${p}: <b>${fmt(r.v[i])}</b>`).join(" · ")}</p><div class="row"><button class="pri" data-ok="${r.id}">Approve</button><input id="n${r.id}" placeholder="Reason for return" aria-label="Reason for return" style="flex:1"><button data-back="${r.id}">Return</button></div></div>`).join("")}`}
+const TABS={agent:[["entry","Enter results"],["dash","Dashboard"]],sup:[["approve","Approvals"],["dash","Dashboard"],["cmp","IReV compare"]],client:[["dash","Dashboard"],["cmp","IReV compare"]]};
+const $=i=>document.getElementById(i);
+function render(){const t=TABS[ui.role];if(!t.some(x=>x[0]===ui.tab))ui.tab=t[0][0];
+$("tabs").innerHTML=t.map(([k,n])=>`<button data-tab="${k}" class="${ui.tab===k?"on":""}">${n}</button>`).join("");
+$("view").innerHTML={dash,cmp:compare,entry,approve}[ui.tab]()}
+document.addEventListener("click",ev=>{const d=ev.target.dataset;if(d.tab){ui.tab=d.tab;msg=""}else if(d.el)ui.e=d.el;else if(d.ok)S.reports.find(r=>r.id==d.ok).st="ok";else if(d.back){const n=$("n"+d.back);if(!n.value.trim()){n.focus();n.placeholder="Type a reason first";return}const r=S.reports.find(r=>r.id==d.back);r.st="returned";r.note=n.value.trim()}else return;render()});
+document.addEventListener("change",ev=>{const i=ev.target.id;if(i==="role"){ui.role=ev.target.value;ui.tab="";msg=""}else if(i==="scope")ui.scope=ev.target.value;else if(i==="kogi")ui.kogi=ev.target.value;
+else if(i==="fe")ui.f.e=ev.target.value;else if(i==="fw")ui.f.w=+ev.target.value;else if(i==="fl"){ui.f.l=ev.target.value;ui.f.w=0;const s=$("fw");s.innerHTML=opt([[0,"Whole LGA total"]].concat(Array.from({length:W[ui.f.l]},(_,k)=>[k+1,"Ward "+(k+1)])),0);return}else return;
+if(i==="fe"||i==="fw")return;render()});
+document.addEventListener("submit",ev=>{ev.preventDefault();const n=id=>Number($(id).value),e=$("fe").value,l=$("fl").value,w=n("fw"),reg=n("reg"),acc=n("acc"),rej=n("rej"),v=P.map((_,i)=>n("v"+i)),err=t=>$("err").textContent=t;
+if(!$("by").value.trim())return err("Enter the field agent's name.");
+if([reg,acc,rej,...v].some(x=>!Number.isInteger(x)||x<0))return err("Use whole numbers, zero or more.");
+if(acc>reg)return err("Accredited voters cannot exceed registered voters.");
+if(sum(v)+rej>acc)return err("Party votes plus rejected votes exceed accredited voters.");
+const clash=S.reports.find(r=>r.e===e&&r.l===l&&r.st!=="returned"&&(r.w===w||r.w===0||w===0));
+if(clash)return err("Already reported: "+(clash.w?"Ward "+clash.w:"LGA total")+" for this LGA. This prevents double counting. (Try an LGA with nothing yet, such as "+(LGAS.find(x=>!S.reports.some(r=>r.e===e&&r.l===x))||"a missing ward")+".)");
+S.reports=S.reports.filter(r=>!(r.st==="returned"&&r.e===e&&r.l===l&&r.w===w));
+S.reports.push({id:S.next++,e,l,w,reg,acc,rej,v,by:$("by").value.trim(),via:$("via").value,st:"pending",note:""});msg="Sent. Switch to Supervisor to approve it.";render()});
+const hot=window.claude?.hot;hot?.snapshot(()=>({S,ui}));hot?.ready?hot.ready(start):start(hot?.data??{});
+</script></body></html>
