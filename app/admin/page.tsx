@@ -2,13 +2,14 @@ import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
 import { ROLES } from "@/lib/roles";
 import Shell from "../Shell";
-import { createUser, updateUser } from "./actions";
+import { createUser, saveParty, updateUser } from "./actions";
 
 const MESSAGES: Record<string, string> = {
   created: "User created.",
   saved: "Changes saved.",
   invalid: "Fill every field. Passwords need at least 10 characters.",
   failed: "That did not work. The email may already be in use.",
+  badparty: "Use a short party code: letters and numbers only, up to 8.",
   self: "You cannot change your own role or access.",
 };
 
@@ -20,9 +21,27 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const db = await userClient();
   const { data: users } = await db.from("profiles").select("id, full_name, role, active").order("created_at");
 
+  const { data: parties } = await db.from("parties").select("code, active").order("code");
+
   return (
     <Shell me={me} title="Users">
       {msg && MESSAGES[msg] && <p role="status" className={msg === "created" || msg === "saved" ? "ok" : "bad"}>{MESSAGES[msg]}</p>}
+      <div className="card">
+        <h2>Parties</h2>
+        <p className="mut">Set these before entry starts. Changing them mid-count affects the totals.</p>
+        {parties?.map((p) => (
+          <form key={p.code} action={saveParty} className="row">
+            <span>{p.code}{!p.active && <span className="mut"> (hidden)</span>}</span>
+            <input type="hidden" name="code" value={p.code} />
+            <input type="hidden" name="active" value={p.active ? "no" : "yes"} />
+            <button>{p.active ? "Hide" : "Show"}</button>
+          </form>
+        ))}
+        <form action={saveParty}>
+          <label>Party code<input name="code" maxLength={8} required /></label>
+          <button className="pri">Add party</button>
+        </form>
+      </div>
       <form action={createUser} className="card">
         <h2>Add a user</h2>
         <label>Full name<input name="name" required /></label>

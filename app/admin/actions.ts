@@ -34,3 +34,11 @@ export async function updateUser(form: FormData) {
   const { error } = await adminClient().from("profiles").update({ role, active }).eq("id", id);
   back(error ? "failed" : "saved");
 }
+
+export async function saveParty(form: FormData) {
+  await requireRole("admin");
+  const code = String(form.get("code") ?? "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{1,8}$/.test(code)) back("badparty");
+  const { error } = await adminClient().from("parties").upsert({ code, active: form.get("active") !== "no" });
+  back(error ? "failed" : "saved");
+}
