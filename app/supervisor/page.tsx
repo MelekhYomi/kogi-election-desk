@@ -32,6 +32,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   const { msg, lga = "" } = await searchParams;
   const area = Object.hasOwn(WARDS, lga) ? lga : "";
   const db = await userClient();
+  const ai = await aiReady();
 
   const list = (status: "pending" | "approved") => {
     let q = db.from("reports").select("*", { count: "exact" }).eq("status", status);
@@ -76,7 +77,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
             {ai.notes && <div className="mut">{ai.notes}</div>}
           </div>
         )}
-        {(url || r.message) && aiReady && <p><button formAction={checkPhoto}>Check with AI</button></p>}
+        {(url || r.message) && ai && <p><button formAction={checkPhoto}>Check with AI</button></p>}
         <input type="hidden" name="id" value={r.id} />
         <input type="hidden" name="from" value={r.status} />
         <input type="hidden" name="lga" value={area} />

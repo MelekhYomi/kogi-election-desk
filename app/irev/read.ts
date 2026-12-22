@@ -9,7 +9,7 @@ const TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 export async function readUpload(form: FormData): Promise<{ sheet?: Sheet; error?: string }> {
   await requireRole("agent", "supervisor", "admin");
   const file = form.get("file");
-  if (!aiReady) return { error: "AI reading is not set up yet." };
+  if (!(await aiReady())) return { error: "AI reading is not set up yet." };
   if (!(file instanceof File) || !TYPES.includes(file.type) || file.size > 3_500_000) {
     return { error: "Choose a photo or a PDF under 3.5 MB." };
   }

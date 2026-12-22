@@ -19,7 +19,7 @@ export async function refreshBriefing(form: FormData) {
       db.from("parties").select("code").eq("active", true),
       db.from("irev_wards").select("*").eq("election", election),
     ]);
-    if (aiReady && !reports.error && !parties.error && !irev.error) {
+    if ((await aiReady()) && !reports.error && !parties.error && !irev.error) {
       const rows = reports.data as Approved[];
       const codes = parties.data.map((p) => p.code as string);
       // All arithmetic is done here; the AI only puts it into words.

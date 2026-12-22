@@ -16,3 +16,4 @@ table{width:100%;border-collapse:collapse;margin:8px 0;font-size:14px}td,th{padd
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.grid .card{margin:0}.grid b{display:block;font-size:21px}
 .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:3px 0 10px}.bar i{display:block;height:100%;background:var(--acc)}
 .scroll{overflow-x:auto}.scroll td,.scroll th{white-space:nowrap;padding-right:10px}
+.alert{border-color:#c98a00;background:color-mix(in srgb,#f5b400 14%,var(--card))}

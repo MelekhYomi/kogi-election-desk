@@ -20,12 +20,12 @@ export async function checkPhoto(form: FormData) {
     if (r?.message) sources.push({ text: `Field agent's message:\n${r.message}` });
     if (r?.sheet_path) {
       const mime = MEDIA[extension(r.sheet_path)];
-      const file = mime && canRead(mime) ? await db.storage.from("sheets").download(r.sheet_path) : null;
+      const file = mime && (await canRead(mime)) ? await db.storage.from("sheets").download(r.sheet_path) : null;
       // Never report a check as done if the attachment was left out of it.
       if (!file?.data) sources.length = 0;
       else sources.push({ mime, data: Buffer.from(await file.data.arrayBuffer()) });
     }
-    if (aiReady && r && sources.length) {
+    if ((await aiReady()) && r && sources.length) {
       const sheet = await readFigures(sources, Object.keys(r.votes).sort());
       const { error } = await adminClient().from("ai_checks").upsert({
         report_id: id, readable: sheet.readable, differences: differences(r, sheet), notes: sheet.notes.slice(0, 500),

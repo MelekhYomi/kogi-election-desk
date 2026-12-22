@@ -1,13 +1,17 @@
-/** Ward counts per LGA from an older published list; confirm against INEC's current one. */
-export const WARDS: Record<string, number> = {
-  Adavi: 11, Ajaokuta: 14, Ankpa: 13, Bassa: 10, Dekina: 12, Ibaji: 10, Idah: 10,
-  "Igalamela-Odolu": 10, Ijumu: 15, "Kabba-Bunu": 15, "Kogi (KK)": 11, Lokoja: 10,
-  Mopamuro: 10, Ofu: 11, "Ogori-Magongo": 10, Okehi: 11, Okene: 11, Olamaboro: 10,
-  Omala: 11, "Yagba East": 10, "Yagba West": 14,
-};
+import { KOGI_WARDS } from "./wards";
+
+/** Wards per LGA, from INEC's current list (see lib/wards.ts). */
+export const WARDS: Record<string, number> = Object.fromEntries(Object.entries(KOGI_WARDS).map(([l, w]) => [l, w.length]));
 export const ELECTIONS = { president: "Presidential", senate: "Senate", reps: "House of Reps" } as const;
 export type Election = keyof typeof ELECTIONS;
-export const wardLabel = (w: number) => (w === 0 ? "LGA total" : `Ward ${w}`);
+const two = (n: number) => String(n).padStart(2, "0");
+/** INEC ward name, or "" if the number is outside the list. */
+export const wardName = (lga: string, w: number) => KOGI_WARDS[lga]?.[w - 1]?.[0] ?? "";
+/** Polling units in a ward, by INEC's list. */
+export const wardUnits = (lga: string, w: number) => KOGI_WARDS[lga]?.[w - 1]?.[1] ?? 0;
+/** e.g. "Ward 03 · IRUVUCHEBA", with the INEC ward code first so it matches the sheets. */
+export const wardLabel = (lga: string, w: number) =>
+  w === 0 ? "LGA total" : wardName(lga, w) ? `Ward ${two(w)} · ${wardName(lga, w)}` : `Ward ${two(w)}`;
 
 export const SENATE_DISTRICTS: Record<string, string[]> = {
   "Kogi Central": ["Adavi", "Ajaokuta", "Ogori-Magongo", "Okehi", "Okene"],

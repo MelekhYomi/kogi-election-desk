@@ -61,7 +61,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
             </>
           ) : <p className="mut">No briefing yet.</p>}
           {query.msg === "failed" && <p className="bad" role="alert">The briefing could not be written. Try again.</p>}
-          {me.role !== "client" && aiReady && (
+          {me.role !== "client" && (await aiReady()) && (
             <form action={refreshBriefing}><input type="hidden" name="e" value={election} /><button>Write a new briefing</button></form>
           )}
         </div>

@@ -36,14 +36,14 @@ export async function submitReport(r: ReportInput): Promise<{ error?: string }> 
 /** Reads the field agent's message and attachment to pre-fill the form. A person checks before sending. */
 export async function readMessage(input: { message: string; path: string | null }): Promise<{ sheet?: Sheet; error?: string }> {
   const me = await requireRole("agent", "admin");
-  if (!aiReady) return { error: "AI reading is not set up yet." };
+  if (!(await aiReady())) return { error: "AI reading is not set up yet." };
   const db = await userClient();
   const sources: Source[] = [];
   if (input.message.trim()) sources.push({ text: `Field agent's message:\n${input.message.slice(0, 4000)}` });
   if (input.path) {
     const mime = MEDIA[extension(input.path)];
     if (!input.path.startsWith(`${me.id}/`) || !mime) return { error: "That file cannot be read." };
-    if (!canRead(mime)) return { error: "This AI cannot read audio or video. Type the figures in." };
+    if (!(await canRead(mime))) return { error: "This AI cannot read audio or video. Type the figures in." };
     const file = await db.storage.from("sheets").download(input.path);
     if (!file.data) return { error: "Could not open the file. Try again." };
     sources.push({ mime, data: Buffer.from(await file.data.arrayBuffer()) });

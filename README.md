@@ -7,23 +7,39 @@ The earlier sample-data prototype is at `/demo.html`.
 ## Setup
 
 1. Create a project at supabase.com.
-2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql`, `005_ai.sql` and `006_lga_and_media.sql`.
+2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql`, `005_ai.sql`, `006_lga_and_media.sql`, `007_admin_settings.sql` and `008_accounts.sql`.
 3. Authentication settings: turn **off** "Allow new users to sign up".
 4. Authentication > Users > Add user: create your own account (auto-confirm it).
-5. SQL Editor: put your email in `supabase/make-first-admin.sql` and run it.
+5. SQL Editor: put your email, name and phone in `supabase/make-first-admin.sql` and run it.
 6. Vercel > Project > Settings > Environment Variables: add the three names in `.env.example`
    (values are in Supabase under project API settings; the anon key may be called "publishable"
    and the service role key "secret").
-7. Redeploy. Sign in and add the parties and other users from the Users screen.
+7. Redeploy. Sign in, then under Admin:
+   - **Users**: add each person with first name, surname, phone and email. Their first password is
+     `@FirstName!Surname` (e.g. `@Abayomi!Dele`), and they must choose their own when they first sign in.
+     "Forgot password?" on the sign-in page alerts the admins, who call the person and press Reset password.
+   - **Parties**: INEC's 22 registered parties are pre-filled. Hide those not on the ballot, edit names, add, import or delete.
+   - **Settings**: choose priority LGAs for IReV checks, and set the AI provider and key.
 
 ## AI features (optional)
 
-For trials, create a free key at Google AI Studio and add `GEMINI_API_KEY` in Vercel, then redeploy. Google may use
+Set the provider and key on Admin > Settings, and press Test. Keys saved there stay on the server and are never shown again.
+Vercel variables still work as a fallback (`GEMINI_API_KEY`, or `ANTHROPIC_API_KEY` with `AI_PROVIDER=anthropic`).
+
+For trials, create a free key at Google AI Studio. Google may use
 free-tier data to improve its products, so use made-up figures only. Before real data, switch to a paid tier.
 
 AI fills the entry form from a field agent's text, photo, voice note or video, reads IReV sheets, checks a report
 against what was sent, and writes briefings. A person still confirms every saved figure.
 
-To use Claude instead, set `ANTHROPIC_API_KEY` with `AI_PROVIDER=anthropic` (images, PDFs and text only).
+Claude reads images, PDFs and text only; Gemini also takes voice notes and video.
 
 Never commit the service role key or paste it into a chat.
+
+## Kogi reference data
+
+From INEC's polling unit locator (cvr.inecnigeria.org/pu), read 22 December 2026:
+21 LGAs, 239 wards (registration areas) and 3,508 polling units.
+
+- `data/kogi-polling-units.csv`: every polling unit with its LGA, ward and code (e.g. 22/01/01/001).
+- `data/kogi-polling-units.json` and `lib/wards.ts`: the same, as used by the app.
