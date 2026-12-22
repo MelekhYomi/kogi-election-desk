@@ -73,7 +73,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                     </div>
                   );
                 })}
-                <p className="mut">Turnout and shares cover only the areas reported so far.</p>
+                <p className="mut">Totals and shares cover only the areas reported so far.</p>
               </section>
             );
           })}
