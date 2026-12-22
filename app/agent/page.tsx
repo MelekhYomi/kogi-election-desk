@@ -20,9 +20,12 @@ export default async function Page() {
 
   return (
     <Shell me={me} title="Enter results">
+      <div className="split">
+      <div>
       {codes.length === 0
         ? <div className="card">{parties.error ? "Could not load the party list. Reload the page." : "No parties yet. Ask your admin to add them."}</div>
         : <EntryForm userId={me.id} parties={codes} ai={await aiReady()} />}
+      </div>
       <div className="card">
         <h2>My recent entries</h2>
         {reports.error && <p className="bad">Could not load your entries.</p>}
@@ -36,6 +39,7 @@ export default async function Page() {
             {!r.sheet_path && <span className="mut"> · no file</span>}
           </p>
         ))}
+      </div>
       </div>
     </Shell>
   );

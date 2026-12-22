@@ -11,7 +11,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   if (!configured) redirect("/setup");
   const { error, forgot, sent } = await searchParams;
   return (
-    <>
+    <main className="solo">
       <h1>Kogi Election Desk</h1>
       <form action={signIn} className="card">
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
@@ -30,6 +30,6 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         </form>
       ) : !sent && <p><a href="/login?forgot=1">Forgot your password?</a></p>}
       <p className="mut">Accounts are created by the admin. Results shown here are unofficial.</p>
-    </>
+    </main>
   );
 }

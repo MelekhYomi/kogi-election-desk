@@ -43,6 +43,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
           )}
           <p><b className="bad">{count("mismatch")} mismatched</b> · <span className="ok">{count("match")} matched</span> · {count("incomplete")} waiting for IReV</p>
           {lines.length === 0 && <p className="mut">Nothing to compare yet.</p>}
+          <div className="cards">
           {lines.map((l) => (
             <div key={`${l.lga}-${l.ward}`} className="card">
               <b>{l.lga} · {wardLabel(l.lga, l.ward)}</b>
@@ -51,6 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
               {Object.entries(l.diff).map(([p, d]) => <div key={p}>{p}: {d > 0 ? "+" : ""}{d.toLocaleString("en-NG")}</div>)}
             </div>
           ))}
+          </div>
         </>
       )}
     </Shell>

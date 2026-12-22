@@ -64,6 +64,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ k
             <div className="card">Other states in<b>{stateRows.length}/{OTHER_STATES.length}</b></div>
             <div className="card">{useIrev ? "Kogi wards complete" : "Kogi LGAs in"}<b>{done}/{all}</b></div>
           </div>
+          <div className="halves">
           <div className="card">
             <h2>{n(valid)} valid votes entered</h2>
             {ranked.map(([p, v]) => {
@@ -86,6 +87,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ k
               </p>
             ))}
             <p className="mut">Not yet in: {OTHER_STATES.filter((s) => !stateRows.some((r) => r.state === s)).join(", ") || "none"}.</p>
+          </div>
           </div>
         </>
       )}
@@ -134,6 +136,7 @@ async function Seats({ me, election, msg }: { me: Awaited<ReturnType<typeof requ
             <div className="card">Kogi seats fully reported<b>{seats.filter((x) => x.t.lgasIn === x.t.lgasAll).length}/{seats.length}</b></div>
             <div className="card">Seats declared nationwide<b>{declaredCount}/{SEATS[election]}</b></div>
           </div>
+          <div className="halves">
           <div className="card">
             <h2>Kogi&apos;s {seats.length} {chamber} seats</h2>
             {seats.map(({ name, t }) => {
@@ -160,6 +163,7 @@ async function Seats({ me, election, msg }: { me: Awaited<ReturnType<typeof requ
                 </div>
               ))}
             {declared.data && <p className="mut">Source: {declared.data.source}</p>}
+          </div>
           </div>
           {me.role !== "client" && (
             <form action={saveSeats} className="card">

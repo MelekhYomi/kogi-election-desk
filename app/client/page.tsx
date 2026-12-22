@@ -1,15 +1,21 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
+import { contests, ELECTIONS, SENATE_DISTRICTS, WARDS, type Election } from "@/lib/kogi";
 import { summary, tally, type Approved } from "@/lib/tally";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
+import Present from "./Present";
 import { aiReady } from "@/lib/ai";
 import { refreshBriefing } from "./brief";
 
 const n = (v: number) => v.toLocaleString("en-NG");
+const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "–");
 
+/**
+ * Results report: one screen, read like a BI report. Party colours follow the party (its place in the
+ * party list), never its rank, so a party keeps its colour as figures change. Past eight parties, grey.
+ */
 export default async function Page({ searchParams }: { searchParams: Promise<{ e?: string; area?: string; msg?: string }> }) {
   const me = await requireRole("client", "supervisor", "admin");
   const query = await searchParams;
@@ -20,105 +26,192 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const seat = Object.hasOwn(seats, area) ? area : "";
 
   const db = await userClient();
-  // At most one row per LGA per election.
   const [reports, partyList, briefing] = await Promise.all([
     db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
-    db.from("parties").select("code").eq("active", true),
+    db.from("parties").select("code, name").eq("active", true).order("code"),
     db.from("briefings").select("body, written_at").eq("election", election).maybeSingle(),
   ]);
   const rows = (reports.data ?? []) as Approved[];
   const parties = (partyList.data ?? []).map((p) => p.code as string);
+  const names = Object.fromEntries((partyList.data ?? []).map((p) => [p.code, p.name || p.code]));
+  const color = (p: string) => { const i = parties.indexOf(p); return i >= 0 && i < 8 ? `var(--series-${i + 1})` : "var(--series-other)"; };
   const href = (a: string) => `/client?e=${election}${a ? `&area=${encodeURIComponent(a)}` : ""}`;
 
-  // Each seat is its own contest, so Senate and Reps votes are never added across the state.
-  const shown: [string, string[]][] = lga ? [[lga, [lga]]] : seat ? [[seat, seats[seat]]] : Object.entries(seats);
-  const lgas = shown.flatMap(([, l]) => l);
+  // The area in view, and how it breaks down: districts for President, seats for the National Assembly.
+  const lgas = lga ? [lga] : seat ? seats[seat] : Object.keys(WARDS);
+  const groups: Record<string, string[]> = election === "president" ? SENATE_DISTRICTS : seats;
+  const breakdown = Object.entries(groups)
+    .map(([name, list]) => [name, list.filter((l) => lgas.includes(l))] as [string, string[]]).filter(([, l]) => l.length);
+  const scopeName = lga ? `${lga} LGA` : seat || (election === "president" ? "Kogi State" : election === "senate" ? "All 3 districts" : "All 9 constituencies");
+  const t = tally(rows, lgas, parties);
+  const [first, second] = t.ranked;
+  const leads = t.lgasIn > 0 && first && first[1] > (second?.[1] ?? 0);
+  // Senate and Reps are separate contests per seat: with no seat chosen, count seats led instead of adding votes up.
+  const manySeats = election !== "president" && !lga && !seat;
+  const seatWord = election === "senate" ? "districts" : "constituencies";
+  const seatLeads: Record<string, number> = {};
+  if (manySeats) for (const [, list] of breakdown) {
+    const [x, y] = tally(rows, list, parties).ranked;
+    if (x && x[1] > (y?.[1] ?? 0)) seatLeads[x[0]] = (seatLeads[x[0]] ?? 0) + 1;
+  }
+  const seatLine = Object.entries(seatLeads).sort((a, b) => b[1] - a[1]);
+  const perLga = lgas.map((l) => ({ l, t: tally(rows, [l], parties), row: rows.find((r) => r.lga === l) }));
+  const updated = new Date().toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" });
+  const ai = await aiReady();
 
   return (
-    <Shell me={me} title="Dashboard">
+    <Shell me={me} title="Results report" actions={<span className="row"><span className="mut">Updated {updated} · refreshes every 30 s</span><Present /></span>}>
       <Refresh />
-      <p className="mut">Unofficial. Approved field reports only. Only INEC declares results.</p>
-      <nav className="tabs">
-        {Object.entries(ELECTIONS).map(([k, v]) => <Link key={k} href={`/client?e=${k}`} aria-current={k === election ? "page" : undefined}>{v}</Link>)}
-      </nav>
-      <form className="row" action="/client">
-        <input type="hidden" name="e" value={election} />
-        <select name="area" defaultValue={lga || seat} key={`${election}-${area}`} aria-label="Area">
-          <option value="">{election === "president" ? "Kogi State" : election === "senate" ? "All districts" : "All constituencies"}</option>
-          {election !== "president" && Object.keys(seats).map((s) => <option key={s}>{s}</option>)}
-          {Object.keys(WARDS).map((l) => <option key={l} value={l}>LGA: {l}</option>)}
-        </select>
-        <button>Show</button>
-      </form>
-
-      {!area && (
-        <div className="card">
-          <h2>AI briefing</h2>
-          {briefing.data ? (
-            <>
-              <p style={{ whiteSpace: "pre-wrap" }}>{briefing.data.body}</p>
-              <p className="mut">Written by AI at {new Date(briefing.data.written_at).toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos" })}. Newer entries are not in it. Check figures against the totals below.</p>
-            </>
-          ) : <p className="mut">No briefing yet.</p>}
-          {query.msg === "failed" && <p className="bad" role="alert">The briefing could not be written. Try again.</p>}
-          {me.role !== "client" && (await aiReady()) && (
-            <form action={refreshBriefing}><input type="hidden" name="e" value={election} /><button>Write a new briefing</button></form>
-          )}
+      <div className="report">
+        <div className="slicers">
+          <nav className="tabs" aria-label="Election">
+            {Object.entries(ELECTIONS).map(([k, v]) => <Link key={k} href={`/client?e=${k}`} aria-current={k === election ? "page" : undefined}>{v}</Link>)}
+          </nav>
+          <form action="/client">
+            <input type="hidden" name="e" value={election} />
+            <select name="area" defaultValue={lga || seat} key={`${election}-${area}`} aria-label="Area">
+              <option value="">{election === "president" ? "Kogi State" : election === "senate" ? "All districts" : "All constituencies"}</option>
+              {election !== "president" && <optgroup label={election === "senate" ? "Districts" : "Constituencies"}>{Object.keys(seats).map((s) => <option key={s}>{s}</option>)}</optgroup>}
+              <optgroup label="Local governments">{Object.keys(WARDS).map((l) => <option key={l} value={l}>{l}</option>)}</optgroup>
+            </select>
+            <button>Apply</button>
+          </form>
+          <span className="mut">Unofficial · approved field reports only · only INEC declares results</span>
         </div>
-      )}
 
-      {reports.error || partyList.error ? <p className="bad">Could not load the results. Reload the page.</p> : (
-        <>
-          {shown.map(([name, list]) => {
-            const t = tally(rows, list, parties);
-            return (
-              <section key={name} className="card">
-                <h2>{ELECTIONS[election]} · {name}</h2>
-                {lga && election !== "president" && <p className="mut">This LGA&apos;s share of the seat only.</p>}
-                <p><b>{summary(t)}</b></p>
-                <div className="grid">
-                  <div className="card">LGAs in<b>{t.lgasIn}/{t.lgasAll}</b></div>
-                  <div className="card">Valid votes<b>{n(t.valid)}</b></div>
-                  <div className="card">Accredited<b>{n(t.accredited)}</b></div>
-                  <div className="card">Rejected<b>{n(t.rejected)}</b></div>
-                </div>
-                <p />
+        {reports.error || partyList.error ? <p className="bad card">Could not load the results. Reload the page.</p> : (
+          <>
+            <div className="kpis">
+              <div className="kpi"><div className="label">LGAs reported</div><div className="value">{t.lgasIn}/{t.lgasAll}</div>
+                <div className="bar" aria-hidden="true"><i style={{ width: `${(t.lgasIn / t.lgasAll) * 100}%` }} /></div></div>
+              {manySeats ? (
+                <div className="kpi"><div className="label">{seatWord} led</div>
+                  <div className="value" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>{seatLine.length ? seatLine.map(([p, k]) => <span key={p} style={{ display: "flex", alignItems: "center" }}><span className="sw" style={{ background: color(p), width: 14, height: 14 }} />{p} {k}</span>) : "–"}</div>
+                  <div className="sub">of {breakdown.length} {seatWord}; each is its own contest</div></div>
+              ) : (
+              <div className="kpi"><div className="label">Leading</div>
+                <div className="value" style={{ display: "flex", alignItems: "center" }}>{leads ? <><span className="sw" style={{ background: color(first[0]), width: 14, height: 14 }} />{first[0]}</> : "–"}</div>
+                <div className="sub">{leads ? `by ${n(first[1] - (second?.[1] ?? 0))} votes` : t.lgasIn ? "level" : "no approved reports yet"}</div></div>
+              )}
+              <div className="kpi"><div className="label">Valid votes</div><div className="value">{n(t.valid)}</div><div className="sub">in reported LGAs</div></div>
+              <div className="kpi"><div className="label">Turnout</div><div className="value">{pct(t.accredited, t.registered)}</div><div className="sub">{n(t.accredited)} of {n(t.registered)} registered</div></div>
+              <div className="kpi"><div className="label">Rejected</div><div className="value">{pct(t.rejected, t.accredited)}</div><div className="sub">{n(t.rejected)} ballots</div></div>
+            </div>
+
+            <div className="panels">
+              <div className="s7">
+              <section className="card" aria-labelledby="share">
+                <h2 id="share">{manySeats ? "Combined vote share" : "Vote share"} · {ELECTIONS[election]} · {scopeName}</h2>
+                <p style={{ margin: "0 0 6px" }}><b>{manySeats ? `Votes added up across all ${breakdown.length} ${seatWord}, for context only. Each of the ${breakdown.length} is won separately: see the breakdown below.` : summary(t)}</b></p>
                 {t.ranked.map(([p, v]) => {
                   const share = t.valid ? (v / t.valid) * 100 : 0;
                   return (
-                    <div key={p}>
-                      <div className="row"><b>{p}</b><span>{n(v)} · {share.toFixed(1)}%</span></div>
-                      <div className="bar"><i style={{ width: `${share}%` }} /></div>
+                    <div key={p} className="hbar" data-tip={`${names[p] ?? p}\n${n(v)} votes · ${share.toFixed(1)}%`}>
+                      <b><span className="sw" style={{ background: color(p) }} />{p}</b>
+                      <div className="track"><div className="fill" style={{ width: `${share}%`, background: color(p) }} /></div>
+                      <span className="val">{n(v)} · {share.toFixed(1)}%</span>
                     </div>
                   );
                 })}
-                <p className="mut">Totals and shares cover only the areas reported so far.</p>
+                <p className="mut">Shares cover only the LGAs reported so far.</p>
               </section>
-            );
-          })}
-
-          {!lga && (
-            <div className="card scroll">
-              <h2>By local government</h2>
-              <table>
-                <thead><tr><th>LGA</th><th>Reported</th>{parties.sort().map((p) => <th key={p}>{p}</th>)}</tr></thead>
-                <tbody>
-                  {lgas.map((l) => {
-                    const t = tally(rows, [l], parties);
-                    const by = Object.fromEntries(t.ranked);
+              {!lga && (
+                <section className="card" aria-labelledby="by">
+                  <h2 id="by">{election === "president" ? "By senatorial district" : election === "senate" ? "By district (each its own contest)" : "By constituency (each its own contest)"}</h2>
+                  {breakdown.map(([g, list]) => {
+                    const x = tally(rows, list, parties);
                     return (
-                      <tr key={l}>
-                        <td><Link href={href(l)}>{l}</Link></td><td>{t.lgasIn ? "Yes" : "Not yet"}</td>
-                        {parties.map((p) => <td key={p}>{t.lgasIn ? n(by[p]) : "–"}</td>)}
-                      </tr>
+                      <div key={g} style={{ margin: "10px 0 14px" }}>
+                        <div className="row" style={{ marginBottom: 4 }}>
+                          <Link href={election === "president" ? href("") : href(g)}><b>{g}</b></Link>
+                          <span className="mut">{summary(x)} · LGAs {x.lgasIn}/{x.lgasAll}</span>
+                        </div>
+                        <div className="stack" role="img" aria-label={`${g}: ${x.ranked.map(([p, v]) => `${p} ${n(v)}`).join(", ")}`}>
+                          {x.valid > 0 && x.ranked.filter(([, v]) => v > 0).map(([p, v]) => (
+                            <i key={p} data-tip={`${p}: ${n(v)} · ${pct(v, x.valid)}`} style={{ width: `${(v / x.valid) * 100}%`, background: color(p) }} />
+                          ))}
+                        </div>
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
+                  <div className="legend">{parties.slice(0, 8).map((p) => <span key={p}><span className="sw" style={{ background: color(p) }} />{p}</span>)}{parties.length > 8 && <span><span className="sw" style={{ background: "var(--series-other)" }} />Others</span>}</div>
+                </section>
+              )}
+              <section className="card" aria-labelledby="brief">
+                <h2 id="brief">Briefing</h2>
+                {briefing.data ? (
+                  <>
+                    <p style={{ whiteSpace: "pre-wrap", marginTop: 0 }}>{briefing.data.body}</p>
+                    <p className="mut">Written by AI at {new Date(briefing.data.written_at).toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos" })}. Newer entries are not in it.</p>
+                  </>
+                ) : <p className="mut">No briefing yet.</p>}
+                {query.msg === "failed" && <p className="bad" role="alert">The briefing could not be written. Try again.</p>}
+                {me.role !== "client" && ai && (
+                  <form action={refreshBriefing}><input type="hidden" name="e" value={election} /><button>Write a new briefing</button></form>
+                )}
+              </section>
+              </div>
+              <section className="card s5" aria-labelledby="map">
+                <h2 id="map">Who leads where</h2>
+                {breakdown.map(([g, list]) => (
+                  <div key={g} style={{ marginBottom: 10 }}>
+                    {breakdown.length > 1 && <div className="mut" style={{ margin: "4px 0" }}>{g}</div>}
+                    <div className="tilemap">
+                      {list.map((l) => {
+                        const x = perLga.find((r) => r.l === l)!.t;
+                        const [a, b] = x.ranked;
+                        const tip = x.lgasIn ? `${l}: ${a[0]} ${n(a[1])}${b ? `, ${b[0]} ${n(b[1])}` : ""}` : `${l}: not reported`;
+                        const level = x.lgasIn > 0 && a[1] === (b?.[1] ?? 0);
+                        return (
+                          <Link key={l} href={href(l)} className="tile" data-tip={tip}
+                            style={x.lgasIn && !level ? { borderColor: color(a[0]), boxShadow: `inset 0 -5px 0 ${color(a[0])}` } : undefined}>
+                            <b>{l}</b>
+                            {level ? <span className="lead">Level: {a[0]} and {b[0]}</span>
+                              : x.lgasIn ? <span className="lead"><span className="sw" style={{ background: color(a[0]) }} />{a[0]} +{n(a[1] - (b?.[1] ?? 0))}</span>
+                              : <span className="mut">Not in</span>}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </section>
+
+
+
+
+              <section className="card s12 scroll" aria-labelledby="tbl">
+                <h2 id="tbl">Results by local government</h2>
+                <table>
+                  <thead><tr>
+                    <th scope="col">LGA</th><th scope="col">Status</th><th scope="col">Leader</th><th scope="col" className="n">Margin</th><th scope="col" className="n">Turnout</th>
+                    {parties.map((p) => <th key={p} scope="col" className="n">{p}</th>)}
+                    <th scope="col" className="n">Rejected</th>
+                  </tr></thead>
+                  <tbody>
+                    {perLga.map(({ l, t: x, row }) => {
+                      const by = Object.fromEntries(x.ranked);
+                      const [a, b] = x.ranked;
+                      const level = x.lgasIn > 0 && a[1] === (b?.[1] ?? 0);
+                      return (
+                        <tr key={l}>
+                          <th scope="row"><Link href={href(l)}>{l}</Link></th>
+                          <td className={x.lgasIn ? "ok" : "mut"}>{x.lgasIn ? "Reported" : "Waiting"}</td>
+                          <td>{level ? "Level" : x.lgasIn ? <><span className="sw" style={{ background: color(a[0]) }} />{a[0]}</> : "–"}</td>
+                          <td className="n">{x.lgasIn ? n(a[1] - (b?.[1] ?? 0)) : "–"}</td>
+                          <td className="n">{row ? pct(row.accredited, row.registered) : "–"}</td>
+                          {parties.map((p) => <td key={p} className="n">{x.lgasIn ? n(by[p] ?? 0) : "–"}</td>)}
+                          <td className="n">{row ? n(row.rejected) : "–"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>
             </div>
-          )}
-        </>
-      )}
+          </>
+        )}
+      </div>
     </Shell>
   );
 }

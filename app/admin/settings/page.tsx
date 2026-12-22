@@ -36,9 +36,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const sheets = [...chosen].reduce((s, l) => s + units(l), 0);
 
   return (
-    <Shell me={me} title="Admin">
+    <Shell me={me} title="Settings">
       <AdminTabs here="/settings" msg={msg} messages={MESSAGES} />
 
+      <div className="halves">
       <form action={savePriority} className="card">
         <h2>Priority LGAs for IReV checks</h2>
         <p className="mut">
@@ -96,6 +97,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         ))}
         <button className="pri">Save AI settings</button>
       </form>
+      </div>
     </Shell>
   );
 }

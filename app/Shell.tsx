@@ -1,19 +1,26 @@
-import NavLink from "./NavLink";
-import { ROLES, type Role } from "@/lib/roles";
 import Link from "next/link";
+import NavLink from "./NavLink";
+import SideToggle from "./SideToggle";
+import { ROLES, type Role } from "@/lib/roles";
 import { userClient } from "@/lib/supabase";
 import { signOut } from "./actions";
 
-const DASH = ["/client", "Dashboard"], CMP = ["/compare", "Compare"], NAT = ["/national", "National"];
-const ENTER = ["/agent", "Enter"], IREV = ["/irev", "IReV entry"], APPROVE = ["/supervisor", "Approvals"];
-const NAV: Record<Role, string[][]> = {
-  admin: [["/admin", "Admin"], ENTER, APPROVE, IREV, DASH, CMP, NAT],
-  supervisor: [APPROVE, DASH, CMP, NAT, IREV],
-  agent: [ENTER, IREV],
-  client: [DASH, CMP, NAT],
+type Item = [href: string, label: string, sub?: boolean];
+const REPORT: Item = ["/client", "Results report"], CMP: Item = ["/compare", "Field vs IReV"], NAT: Item = ["/national", "National picture"];
+const ENTER: Item = ["/agent", "Enter results"], IREV: Item = ["/irev", "IReV entry"], APPROVE: Item = ["/supervisor", "Approvals"];
+const ADMIN: Item[] = [["/admin", "Users", true], ["/admin/parties", "Parties", true], ["/admin/settings", "Settings", true]];
+
+/** The side menu, grouped by what each role does. */
+const NAV: Record<Role, [group: string, items: Item[]][]> = {
+  admin: [["Results", [REPORT, CMP, NAT]], ["Desk work", [ENTER, APPROVE, IREV]], ["Admin", ADMIN]],
+  supervisor: [["Desk work", [APPROVE, IREV]], ["Results", [REPORT, CMP, NAT]]],
+  agent: [["Desk work", [ENTER, IREV]]],
+  client: [["Results", [REPORT, CMP, NAT]]],
 };
 
-export default async function Shell({ me, title, children }: { me: { name: string; role: Role }; title: string; children: React.ReactNode }) {
+export default async function Shell({ me, title, actions, children }: {
+  me: { name: string; role: Role }; title: string; actions?: React.ReactNode; children: React.ReactNode;
+}) {
   // Admins see password requests on every screen, not only on the Users page.
   let asked = 0;
   if (me.role === "admin") {
@@ -22,19 +29,34 @@ export default async function Shell({ me, title, children }: { me: { name: strin
     asked = count ?? 0;
   }
   return (
-    <>
-      <div className="row">
-        <div><b>Kogi Election Desk</b><div className="mut">{me.name || "User"} · {ROLES[me.role]}</div></div>
-        <span className="row"><Link href="/account">My account</Link><form action={signOut}><button>Sign out</button></form></span>
-      </div>
-      <nav className="tabs">{NAV[me.role].map(([href, label]) => <NavLink key={href} href={href} label={label} />)}</nav>
-      {asked > 0 && (
-        <p className="alert card" role="alert">
-          {asked} {asked === 1 ? "user is" : "users are"} waiting for a password reset. <Link href="/admin">Open Users</Link>
-        </p>
-      )}
-      <h1>{title}</h1>
-      {children}
-    </>
+    <div className="app">
+      <aside className="side">
+        <div>
+          <div className="brand">Kogi Election Desk</div>
+          <div className="who">{me.name || "User"} · {ROLES[me.role]}</div>
+        </div>
+        <nav aria-label="Screens">
+          {NAV[me.role].map(([group, items]) => (
+            <div key={group} style={{ display: "contents" }}>
+              <div className="group">{group}</div>
+              {items.map(([href, label, sub]) => <NavLink key={href} href={href} label={label} sub={sub} exact={href === "/admin"} />)}
+            </div>
+          ))}
+        </nav>
+        <div className="foot">
+          <Link href="/account">My account</Link>
+          <form action={signOut}><button>Sign out</button></form>
+        </div>
+      </aside>
+      <main className="content">
+        {asked > 0 && (
+          <p className="alert card" role="alert">
+            {asked} {asked === 1 ? "user is" : "users are"} waiting for a password reset. <Link href="/admin">Open Users</Link>
+          </p>
+        )}
+        <div className="top"><div className="row" style={{ alignItems: "center", gap: 12 }}><SideToggle /><h1>{title}</h1></div>{actions}</div>
+        {children}
+      </main>
+    </div>
   );
 }

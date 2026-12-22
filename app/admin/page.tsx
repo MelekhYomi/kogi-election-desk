@@ -38,7 +38,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const firstPassword = users.filter((u) => u.must_change_password && u.active);
 
   return (
-    <Shell me={me} title="Admin">
+    <Shell me={me} title="Users">
       <AdminTabs here="" msg={msg} messages={MESSAGES} />
       {asked.length > 0 && (
         <div className="card alert" role="alert">
@@ -58,9 +58,12 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           Still on the password you gave them: {firstPassword.map((u) => u.full_name).join(", ")}. They choose their own when they next sign in.
         </div>
       )}
+      <div className="halves">
+      <div>
       <div className="card mut">
         Nobody can sign themselves up. You create each account here; their first password is @FirstName!Surname,
         and they must replace it when they first sign in. Disable an account to block it at once; its entries stay in the records.
+      </div>
       </div>
       <form action={createUser} className="card">
         <h2>Add a user</h2>
@@ -75,7 +78,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         <p className="mut">First password: @FirstName!Surname, e.g. @Abayomi!Dele.</p>
         <button className="pri">Create user</button>
       </form>
-      <h2>Users ({users.length})</h2>
+      </div>
+      <h2 style={{ marginTop: 8 }}>Users ({users.length})</h2>
+      <div className="cards">
       {users.map((u) => (
         <div key={`${u.id}-${u.role}-${u.active}-${u.phone}`} className="card">
           <form action={updateUser}>
@@ -101,6 +106,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           </form>
         </div>
       ))}
+      </div>
     </Shell>
   );
 }

@@ -7,8 +7,12 @@ export const metadata: Metadata = { title: "Kogi Election Desk", robots: { index
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body><main>{children}</main></body>
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Apply the saved menu choice before the page paints, so it does not flash open. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("side")==="off")document.documentElement.classList.add("side-off")}catch(e){}` }} />
+      </head>
+      <body>{children}</body>
     </html>
   );
 }

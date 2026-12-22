@@ -35,5 +35,5 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     </>
   );
   // A user who must change their password sees only this form, without the menu.
-  return me.mustChange ? <><h1>Kogi Election Desk</h1>{body}</> : <Shell me={me} title="My account">{body}</Shell>;
+  return me.mustChange ? <main className="solo"><h1 style={{ marginBottom: 16 }}>Kogi Election Desk</h1>{body}</main> : <Shell me={me} title="My account"><div className="narrow">{body}</div></Shell>;
 }

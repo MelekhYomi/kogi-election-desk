@@ -101,6 +101,8 @@ export default function EntryForm({ userId, parties, ai }: { userId: string; par
 
   return (
     <form onSubmit={send} className="card">
+      <h2>New LGA report</h2>
+      <div className="fields">
       <label>Election
         <select value={election} onChange={(e) => setElection(e.target.value)}>
           {Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -113,15 +115,20 @@ export default function EntryForm({ userId, parties, ai }: { userId: string; par
       </label>
       <label>Field agent name<input name="fieldAgent" required maxLength={80} /></label>
       <label>Received by<select name="channel"><option value="chat">Chat</option><option value="phone">Phone call</option></select></label>
-      <label>Field agent&apos;s message (paste text)<textarea name="message" rows={3} maxLength={4000} /></label>
+      </div>
+      <div className="fields">
+      <label className="wide">Field agent&apos;s message (paste text)<textarea name="message" rows={3} maxLength={4000} /></label>
       <label>Photo, voice note or video<input name="file" type="file" accept={ACCEPT} /></label>
+      </div>
       {ai && <button type="button" disabled={Boolean(busy)} onClick={(e) => fill(e.currentTarget.form!)}>{busy === "read" ? "Reading…" : "Let AI fill in the figures"}</button>}
       {aiNote && <p role="status" className={aiNote.ok ? "ok" : "bad"}>{aiNote.text}</p>}
       <h2 style={{ marginTop: 16 }}>LGA totals</h2>
+      <div className="fields">
       {count("registered", "Registered voters")}
       {count("accredited", "Accredited voters")}
       {parties.map((p) => count(`v-${p}`, `${p} votes`))}
       {count("rejected", "Rejected votes")}
+      </div>
       <button className="pri" disabled={Boolean(busy)}>{busy === "send" ? "Sending…" : "Send to supervisor"}</button>
       {note && <p role="alert" className={note.ok ? "ok" : "bad"}>{note.text}</p>}
     </form>

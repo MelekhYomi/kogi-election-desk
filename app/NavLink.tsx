@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-export default function NavLink({ href, label }: { href: string; label: string }) {
+export default function NavLink({ href, label, sub, exact }: { href: string; label: string; sub?: boolean; exact?: boolean }) {
   const path = usePathname();
-  const here = path === href || path.startsWith(`${href}/`);
-  return <Link href={href} aria-current={here ? "page" : undefined}>{label}</Link>;
+  const here = path === href || (!exact && path.startsWith(`${href}/`));
+  return <Link href={href} className={sub ? "sub" : undefined} aria-current={here ? "page" : undefined}>{label}</Link>;
 }

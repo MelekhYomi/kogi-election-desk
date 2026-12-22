@@ -103,11 +103,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
         <button>Show</button>
       </form>
       {(pending.error || approved.error) && <p className="bad">Could not load entries. Reload the page.</p>}
-      <h2>Waiting ({pending.count ?? 0})</h2>
-      {(pending.data as Row[] | null)?.map(card)}
+      <h2 style={{ marginTop: 8 }}>Waiting ({pending.count ?? 0})</h2>
+      <div className="cards">{(pending.data as Row[] | null)?.map(card)}</div>
       {!pending.error && !pending.data?.length && <p className="mut">Nothing waiting.</p>}
-      <h2>Recently approved</h2>
-      {(approved.data as Row[] | null)?.map(card)}
+      <h2 style={{ marginTop: 20 }}>Recently approved</h2>
+      <div className="cards">{(approved.data as Row[] | null)?.map(card)}</div>
       {!approved.error && !approved.data?.length && <p className="mut">None yet.</p>}
     </Shell>
   );
