@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { contests, ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
+import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
 import { summary, tally, type Approved } from "@/lib/tally";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
@@ -20,7 +20,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const seat = Object.hasOwn(seats, area) ? area : "";
 
   const db = await userClient();
-  // At most one row per ward per election, so this stays under the API's row limit.
+  // At most one row per LGA per election.
   const [reports, partyList, briefing] = await Promise.all([
     db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
     db.from("parties").select("code").eq("active", true),
@@ -70,14 +70,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       {reports.error || partyList.error ? <p className="bad">Could not load the results. Reload the page.</p> : (
         <>
           {shown.map(([name, list]) => {
-            const t = tally(rows, list, WARDS, parties);
+            const t = tally(rows, list, parties);
             return (
               <section key={name} className="card">
                 <h2>{ELECTIONS[election]} · {name}</h2>
                 {lga && election !== "president" && <p className="mut">This LGA&apos;s share of the seat only.</p>}
                 <p><b>{summary(t)}</b></p>
                 <div className="grid">
-                  <div className="card">Wards in<b>{t.wardsIn}/{t.wardsAll}</b></div>
+                  <div className="card">LGAs in<b>{t.lgasIn}/{t.lgasAll}</b></div>
                   <div className="card">Valid votes<b>{n(t.valid)}</b></div>
                   <div className="card">Accredited<b>{n(t.accredited)}</b></div>
                   <div className="card">Rejected<b>{n(t.rejected)}</b></div>
@@ -97,29 +97,26 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
             );
           })}
 
-          <div className="card scroll">
-            <h2>{lga ? "By ward" : "By local government"}</h2>
-            <table>
-              <thead><tr><th>{lga ? "Ward" : "LGA"}</th>{!lga && <th>Wards in</th>}{parties.sort().map((p) => <th key={p}>{p}</th>)}</tr></thead>
-              <tbody>
-                {lga
-                  ? rows.filter((r) => r.lga === lga).sort((a, b) => a.ward - b.ward).map((r) => (
-                      <tr key={r.ward}><td>{wardLabel(r.ward)}</td>{parties.map((p) => <td key={p}>{n(r.votes[p] ?? 0)}</td>)}</tr>
-                    ))
-                  : lgas.map((l) => {
-                      const t = tally(rows, [l], WARDS, parties);
-                      const by = Object.fromEntries(t.ranked);
-                      return (
-                        <tr key={l}>
-                          <td><Link href={href(l)}>{l}</Link></td><td>{t.wardsIn}/{t.wardsAll}</td>
-                          {parties.map((p) => <td key={p}>{n(by[p])}</td>)}
-                        </tr>
-                      );
-                    })}
-              </tbody>
-            </table>
-            {lga && !rows.some((r) => r.lga === lga) && <p className="mut">Nothing approved for this LGA yet.</p>}
-          </div>
+          {!lga && (
+            <div className="card scroll">
+              <h2>By local government</h2>
+              <table>
+                <thead><tr><th>LGA</th><th>Reported</th>{parties.sort().map((p) => <th key={p}>{p}</th>)}</tr></thead>
+                <tbody>
+                  {lgas.map((l) => {
+                    const t = tally(rows, [l], parties);
+                    const by = Object.fromEntries(t.ranked);
+                    return (
+                      <tr key={l}>
+                        <td><Link href={href(l)}>{l}</Link></td><td>{t.lgasIn ? "Yes" : "Not yet"}</td>
+                        {parties.map((p) => <td key={p}>{t.lgasIn ? n(by[p]) : "–"}</td>)}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </Shell>

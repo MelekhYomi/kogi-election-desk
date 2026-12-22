@@ -25,10 +25,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ k
   ]);
   const kogiRows = (kogi.data ?? []) as { lga: string; ward: number; ward_units?: number; sheets?: number; votes: Votes }[];
   const stateRows = (states.data ?? []) as { state: string; votes: Votes; source: string }[];
-  const wardsAll = Object.values(WARDS).reduce((a, b) => a + b, 0);
-  const wardsIn = useIrev
+  const all = useIrev ? Object.values(WARDS).reduce((a, b) => a + b, 0) : Object.keys(WARDS).length;
+  const done = useIrev
     ? kogiRows.filter((r) => r.sheets === r.ward_units).length
-    : kogiRows.reduce((s, r) => s + (r.ward === 0 ? WARDS[r.lga] : 1), 0);
+    : kogiRows.length;
 
   const total = addUp([...kogiRows, ...stateRows].map((r) => r.votes), Object.fromEntries((parties.data ?? []).map((p) => [p.code, 0])));
   const ranked = Object.entries(total).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
@@ -46,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ k
         <>
           <div className="grid" style={{ marginTop: 12 }}>
             <div className="card">Other states in<b>{stateRows.length}/{OTHER_STATES.length}</b></div>
-            <div className="card">Kogi wards {useIrev ? "complete" : "in"}<b>{wardsIn}/{wardsAll}</b></div>
+            <div className="card">{useIrev ? "Kogi wards complete" : "Kogi LGAs in"}<b>{done}/{all}</b></div>
           </div>
           <div className="card">
             <h2>{n(valid)} valid votes entered</h2>

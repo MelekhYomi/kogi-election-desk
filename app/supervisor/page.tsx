@@ -1,6 +1,6 @@
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
+import { ELECTIONS, WARDS, type Election } from "@/lib/kogi";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
 import { review } from "./actions";
@@ -15,11 +15,11 @@ const MESSAGES: Record<string, string> = {
   NO_REASON: "Type a reason before returning an entry.",
   failed: "That did not save. Try again.",
   checked: "AI check done. See the entry below.",
-  checkfailed: "The AI check did not work. Check the photo yourself.",
+  checkfailed: "The AI check did not work. Check it yourself.",
 };
 
 type Row = {
-  id: number; election: Election; lga: string; ward: number; registered: number; accredited: number; rejected: number;
+  id: number; election: Election; lga: string; message: string | null; registered: number; accredited: number; rejected: number;
   votes: Record<string, number>; field_agent: string; channel: string; sheet_path: string | null;
   status: "pending" | "approved"; entered_by: string; entered_at: string;
 };
@@ -55,7 +55,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
     const ai = checked.get(r.id);
     return (
       <form key={r.id} action={review} className="card">
-        <b>{ELECTIONS[r.election]} · {r.lga} · {wardLabel(r.ward)}</b>
+        <b>{ELECTIONS[r.election]} · {r.lga}</b>
         <div className="mut">From {r.field_agent} by {r.channel}. Entered by {names.get(r.entered_by) || "unknown"}, {time(r.entered_at)}.</div>
         <table><tbody>
           {Object.entries(r.votes).sort().map(([p, v]) => <tr key={p}><td>{p}</td><td>{n(v)}</td></tr>)}
@@ -64,18 +64,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
           <tr><td>Accredited</td><td>{n(r.accredited)}</td></tr>
           <tr><td>Registered</td><td>{n(r.registered)}</td></tr>
         </tbody></table>
-        {url ? <a href={url} target="_blank" rel="noreferrer">View result sheet photo</a>
-          : <p className="bad">{r.sheet_path ? "Photo could not be loaded." : "No photo. Confirm the figures another way."}</p>}
+        {r.message && <p style={{ whiteSpace: "pre-wrap" }}><span className="mut">Agent&apos;s message:</span><br />{r.message}</p>}
+        {url ? <a href={url} target="_blank" rel="noreferrer">Open the agent&apos;s file</a>
+          : <p className="bad">{r.sheet_path ? "The file could not be loaded." : "No file attached. Confirm the figures against the message or by phone."}</p>}
         {ai && (
           <div>
             <b className={ai.readable && ai.differences.length === 0 ? "ok" : "bad"}>
-              AI check: {!ai.readable ? "photo not readable" : ai.differences.length === 0 ? "figures match the photo" : "look again"}
+              AI check: {!ai.readable ? "no figures found" : ai.differences.length === 0 ? "figures match" : "look again"}
             </b>
             {ai.readable && ai.differences.map((d: string) => <div key={d}>{d}</div>)}
             {ai.notes && <div className="mut">{ai.notes}</div>}
           </div>
         )}
-        {url && aiReady && <p><button formAction={checkPhoto}>Check photo with AI</button></p>}
+        {(url || r.message) && aiReady && <p><button formAction={checkPhoto}>Check with AI</button></p>}
         <input type="hidden" name="id" value={r.id} />
         <input type="hidden" name="from" value={r.status} />
         <input type="hidden" name="lga" value={area} />

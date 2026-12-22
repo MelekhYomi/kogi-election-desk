@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { adminClient, userClient } from "@/lib/supabase";
 import { aiReady, writeBriefing } from "@/lib/ai";
 import { compare, type FieldRow, type IrevWard } from "@/lib/compare";
-import { contests, ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
+import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
 import { tally, type Approved } from "@/lib/tally";
 
 export async function refreshBriefing(form: FormData) {
@@ -24,13 +24,13 @@ export async function refreshBriefing(form: FormData) {
       const codes = parties.data.map((p) => p.code as string);
       // All arithmetic is done here; the AI only puts it into words.
       const facts = Object.entries(contests(election)).map(([name, lgas]) => {
-        const t = tally(rows, lgas, WARDS, codes);
-        return `${ELECTIONS[election]}, ${name}: ${t.wardsIn} of ${t.wardsAll} wards reported. Votes: ${t.ranked.map(([p, v]) => `${p} ${v}`).join(", ")}.` +
+        const t = tally(rows, lgas, codes);
+        return `${ELECTIONS[election]}, ${name}: ${t.lgasIn} of ${t.lgasAll} local governments reported. Votes: ${t.ranked.map(([p, v]) => `${p} ${v}`).join(", ")}.` +
           (t.ranked.length > 1 ? ` Margin between first and second: ${t.ranked[0][1] - t.ranked[1][1]}.` : "") +
           ` LGAs with nothing approved: ${lgas.filter((l) => !rows.some((r) => r.lga === l)).join(", ") || "none"}.`;
       });
       const bad = compare(rows as FieldRow[], irev.data as IrevWard[], WARDS, codes).filter((l) => l.status === "mismatch");
-      facts.push(`Areas where field figures differ from IReV entries: ${bad.map((l) => `${l.lga} ${wardLabel(l.ward)}`).join(", ") || "none found so far"}.`);
+      facts.push(`Areas where field figures differ from IReV entries: ${bad.map((l) => `${l.lga} LGA total`).join(", ") || "none found so far"}.`);
       const body = await writeBriefing(facts.join("\n"));
       const { error } = await adminClient().from("briefings").upsert({ election, body, written_at: new Date().toISOString() });
       if (body && !error) msg = "written";

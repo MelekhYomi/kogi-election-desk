@@ -7,7 +7,7 @@ The earlier sample-data prototype is at `/demo.html`.
 ## Setup
 
 1. Create a project at supabase.com.
-2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql` and `005_ai.sql`.
+2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql`, `005_ai.sql` and `006_lga_and_media.sql`.
 3. Authentication settings: turn **off** "Allow new users to sign up".
 4. Authentication > Users > Add user: create your own account (auto-confirm it).
 5. SQL Editor: put your email in `supabase/make-first-admin.sql` and run it.
@@ -18,8 +18,12 @@ The earlier sample-data prototype is at `/demo.html`.
 
 ## AI features (optional)
 
-Add `ANTHROPIC_API_KEY` in Vercel and redeploy. This turns on: reading IReV sheets into the entry form, checking a field
-report against its photo, and written briefings. Sheet images are sent to the Claude API. Each use is billed to the key,
-so set a monthly spend limit in the Claude Console. A person still confirms every saved figure.
+For trials, create a free key at Google AI Studio and add `GEMINI_API_KEY` in Vercel, then redeploy. Google may use
+free-tier data to improve its products, so use made-up figures only. Before real data, switch to a paid tier.
+
+AI fills the entry form from a field agent's text, photo, voice note or video, reads IReV sheets, checks a report
+against what was sent, and writes briefings. A person still confirms every saved figure.
+
+To use Claude instead, set `ANTHROPIC_API_KEY` with `AI_PROVIDER=anthropic` (images, PDFs and text only).
 
 Never commit the service role key or paste it into a chat.

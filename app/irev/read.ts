@@ -1,7 +1,7 @@
 "use server";
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { aiReady, readSheet, type Sheet } from "@/lib/ai";
+import { aiReady, readFigures, type Sheet } from "@/lib/ai";
 
 const TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 
@@ -17,7 +17,7 @@ export async function readUpload(form: FormData): Promise<{ sheet?: Sheet; error
   const { data } = await db.from("parties").select("code").eq("active", true).order("code");
   if (!data?.length) return { error: "No parties are set up." };
   try {
-    return { sheet: await readSheet(Buffer.from(await file.arrayBuffer()), file.type, data.map((p) => p.code as string)) };
+    return { sheet: await readFigures([{ mime: file.type, data: Buffer.from(await file.arrayBuffer()) }], data.map((p) => p.code as string)) };
   } catch (e) {
     console.error(e);
     return { error: "The AI could not read it just now. Type the figures in." };

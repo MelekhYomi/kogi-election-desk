@@ -1,16 +1,66 @@
 "use client";
-import { useState } from "react";
-import { ELECTIONS, WARDS, wardLabel } from "@/lib/kogi";
-import { browserClient } from "@/lib/supabase-browser";
+import { useRef, useState } from "react";
+import { ELECTIONS, WARDS } from "@/lib/kogi";
+import { ACCEPT, extension, MAX_BYTES, MEDIA } from "@/lib/media";
 import { shrink } from "@/lib/shrink";
-import { submitReport } from "./actions";
+import { browserClient } from "@/lib/supabase-browser";
+import { readMessage, submitReport } from "./actions";
 
-export default function EntryForm({ userId, parties }: { userId: string; parties: string[] }) {
+type Note = { ok: boolean; text: string } | null;
+
+export default function EntryForm({ userId, parties, ai }: { userId: string; parties: string[]; ai: boolean }) {
   const [election, setElection] = useState("president");
   const [lga, setLga] = useState("Adavi");
-  const [ward, setWard] = useState(1);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState("");
+  const [note, setNote] = useState<Note>(null);
+  const [aiNote, setAiNote] = useState<Note>(null);
+  // Remembers the upload so the same file is not sent twice over a weak network.
+  const uploaded = useRef<{ file: File; path: string } | null>(null);
+
+  async function upload(file: File): Promise<string> {
+    if (uploaded.current?.file === file) return uploaded.current.path;
+    let ext = file.type.startsWith("image/") ? "jpg" : extension(file.name);
+    if (!MEDIA[ext]) throw new Error("That file type is not supported.");
+    const body = file.type.startsWith("image/") ? await shrink(file) : file;
+    if (body.size > MAX_BYTES) throw new Error("The file is over 14 MB. Send a shorter clip.");
+    const path = `${userId}/${crypto.randomUUID()}.${ext}`;
+    const { error } = await browserClient().storage.from("sheets").upload(path, body, { contentType: MEDIA[ext] });
+    if (error) throw new Error("The file did not upload. Try again, or remove it and send the figures.");
+    uploaded.current = { file, path };
+    return path;
+  }
+
+  const attachment = (data: FormData) => {
+    const file = data.get("file") as File;
+    return file.size > 0 ? file : null;
+  };
+  const reason = (e: unknown) => (e instanceof Error && e.message ? e.message : "Something went wrong. Try again.");
+
+  async function fill(form: HTMLFormElement) {
+    const data = new FormData(form);
+    const field = (name: string) => form.elements.namedItem(name) as HTMLInputElement;
+    const names = [...parties.map((p) => `v-${p}`), "registered", "accredited", "rejected"];
+    // Clear first, so figures from an earlier message can never be sent as this one.
+    names.forEach((n) => (field(n).value = ""));
+    setBusy("read");
+    setAiNote({ ok: true, text: "Reading…" });
+    try {
+      const file = attachment(data);
+      const { sheet, error } = await readMessage({ message: String(data.get("message")), path: file ? await upload(file) : null });
+      if (!sheet) return setAiNote({ ok: false, text: error ?? "Could not read it." });
+      if (!sheet.readable) return setAiNote({ ok: false, text: "The AI found no figures. Type them in." });
+      parties.forEach((p) => (field(`v-${p}`).value = sheet.votes[p]?.toString() ?? ""));
+      field("registered").value = sheet.registered?.toString() ?? "";
+      field("accredited").value = sheet.accredited?.toString() ?? "";
+      field("rejected").value = sheet.rejected?.toString() ?? "";
+      const other = sheet.lga && !sheet.lga.toLowerCase().includes(lga.toLowerCase()) ? ` The message names ${sheet.lga}, but you chose ${lga}.` : "";
+      setAiNote({ ok: !other, text: `Filled in by AI. Check every figure before sending.${other} ${sheet.notes}` });
+    } catch (e) {
+      setAiNote({ ok: false, text: reason(e) });
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -24,28 +74,24 @@ export default function EntryForm({ userId, parties }: { userId: string; parties
     if (accredited > registered) return fail("Accredited voters cannot exceed registered voters.");
     if (total + rejected > accredited) return fail("Party votes plus rejected votes exceed accredited voters.");
 
-    setBusy(true);
+    setBusy("send");
     setNote(null);
     try {
-      let sheetPath: string | null = null;
-      const photo = data.get("photo") as File;
-      if (photo.size > 0) {
-        sheetPath = `${userId}/${crypto.randomUUID()}.jpg`;
-        const { error } = await browserClient().storage.from("sheets")
-          .upload(sheetPath, await shrink(photo), { contentType: "image/jpeg" });
-        if (error) return fail("The photo did not upload. Try again, or remove it and send the figures.");
-      }
+      const file = attachment(data);
       const result = await submitReport({
-        election, lga, ward, registered, accredited, rejected, votes, sheetPath,
+        election, lga, registered, accredited, rejected, votes,
+        sheetPath: file ? await upload(file) : null, message: String(data.get("message")),
         fieldAgent: String(data.get("fieldAgent")), channel: String(data.get("channel")),
       });
       if (result.error) return fail(result.error);
       form.reset();
-      setNote({ ok: true, text: `Sent to supervisor: ${lga}, ${wardLabel(ward)}.` });
-    } catch {
-      fail("Could not send. Your figures are still here; try again.");
+      uploaded.current = null;
+      setAiNote(null);
+      setNote({ ok: true, text: `Sent to supervisor: ${lga}.` });
+    } catch (err) {
+      fail(`${reason(err)} Your figures are still here.`);
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -61,23 +107,22 @@ export default function EntryForm({ userId, parties }: { userId: string; parties
         </select>
       </label>
       <label>Local government
-        <select value={lga} onChange={(e) => { setLga(e.target.value); setWard(1); }}>
+        <select value={lga} onChange={(e) => setLga(e.target.value)}>
           {Object.keys(WARDS).map((l) => <option key={l}>{l}</option>)}
         </select>
       </label>
-      <label>Level
-        <select value={ward} onChange={(e) => setWard(Number(e.target.value))}>
-          {Array.from({ length: WARDS[lga] + 1 }, (_, i) => <option key={i} value={i}>{i === 0 ? "Whole LGA total" : wardLabel(i)}</option>)}
-        </select>
-      </label>
       <label>Field agent name<input name="fieldAgent" required maxLength={80} /></label>
-      <label>Received by<select name="channel"><option value="phone">Phone call</option><option value="chat">Chat</option></select></label>
+      <label>Received by<select name="channel"><option value="chat">Chat</option><option value="phone">Phone call</option></select></label>
+      <label>Field agent&apos;s message (paste text)<textarea name="message" rows={3} maxLength={4000} /></label>
+      <label>Photo, voice note or video<input name="file" type="file" accept={ACCEPT} /></label>
+      {ai && <button type="button" disabled={Boolean(busy)} onClick={(e) => fill(e.currentTarget.form!)}>{busy === "read" ? "Reading…" : "Let AI fill in the figures"}</button>}
+      {aiNote && <p role="status" className={aiNote.ok ? "ok" : "bad"}>{aiNote.text}</p>}
+      <h2 style={{ marginTop: 16 }}>LGA totals</h2>
       {count("registered", "Registered voters")}
       {count("accredited", "Accredited voters")}
       {parties.map((p) => count(`v-${p}`, `${p} votes`))}
       {count("rejected", "Rejected votes")}
-      <label>Photo of result sheet (if you have it)<input name="photo" type="file" accept="image/*" /></label>
-      <button className="pri" disabled={busy}>{busy ? "Sending…" : "Send to supervisor"}</button>
+      <button className="pri" disabled={Boolean(busy)}>{busy === "send" ? "Sending…" : "Send to supervisor"}</button>
       {note && <p role="alert" className={note.ok ? "ok" : "bad"}>{note.text}</p>}
     </form>
   );

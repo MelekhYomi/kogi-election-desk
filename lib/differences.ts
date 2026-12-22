@@ -9,5 +9,5 @@ export function differences(typed: Figures, read: Figures): string[] {
     ["Rejected", typed.rejected, read.rejected],
   ];
   return pairs.flatMap(([name, t, r]) =>
-    r === null ? [`${name}: could not read it on the photo`] : t === r ? [] : [`${name}: typed ${t}, photo shows ${r}`]);
+    r === null ? [`${name}: not clear in what the agent sent`] : t === r ? [] : [`${name}: typed ${t}, agent sent ${r}`]);
 }
