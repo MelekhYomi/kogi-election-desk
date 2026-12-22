@@ -5,10 +5,12 @@ import { contests, ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi
 import { summary, tally, type Approved } from "@/lib/tally";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
+import { aiReady } from "@/lib/ai";
+import { refreshBriefing } from "./brief";
 
 const n = (v: number) => v.toLocaleString("en-NG");
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ e?: string; area?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ e?: string; area?: string; msg?: string }> }) {
   const me = await requireRole("client", "supervisor", "admin");
   const query = await searchParams;
   const election = (Object.hasOwn(ELECTIONS, query.e ?? "") ? query.e : "president") as Election;
@@ -19,9 +21,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
 
   const db = await userClient();
   // At most one row per ward per election, so this stays under the API's row limit.
-  const [reports, partyList] = await Promise.all([
+  const [reports, partyList, briefing] = await Promise.all([
     db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
     db.from("parties").select("code").eq("active", true),
+    db.from("briefings").select("body, written_at").eq("election", election).maybeSingle(),
   ]);
   const rows = (reports.data ?? []) as Approved[];
   const parties = (partyList.data ?? []).map((p) => p.code as string);
@@ -47,6 +50,22 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
         </select>
         <button>Show</button>
       </form>
+
+      {!area && (
+        <div className="card">
+          <h2>AI briefing</h2>
+          {briefing.data ? (
+            <>
+              <p style={{ whiteSpace: "pre-wrap" }}>{briefing.data.body}</p>
+              <p className="mut">Written by AI at {new Date(briefing.data.written_at).toLocaleTimeString("en-NG", { timeZone: "Africa/Lagos" })}. Newer entries are not in it. Check figures against the totals below.</p>
+            </>
+          ) : <p className="mut">No briefing yet.</p>}
+          {query.msg === "failed" && <p className="bad" role="alert">The briefing could not be written. Try again.</p>}
+          {me.role !== "client" && aiReady && (
+            <form action={refreshBriefing}><input type="hidden" name="e" value={election} /><button>Write a new briefing</button></form>
+          )}
+        </div>
+      )}
 
       {reports.error || partyList.error ? <p className="bad">Could not load the results. Reload the page.</p> : (
         <>

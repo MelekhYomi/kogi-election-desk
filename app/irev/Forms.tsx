@@ -1,7 +1,9 @@
 "use client";
 import { useState } from "react";
 import { ELECTIONS, OTHER_STATES, WARDS } from "@/lib/kogi";
+import { shrink } from "@/lib/shrink";
 import { saveSheet, saveState, type Result } from "./actions";
+import { readUpload } from "./read";
 
 type Note = { ok: boolean; text: string } | null;
 
@@ -16,7 +18,7 @@ function useSave(parties: string[]) {
       const result = await save(data, Object.fromEntries(parties.map((p) => [p, Number(data.get(`v-${p}`))])));
       if (result.error) return setNote({ ok: false, text: result.error });
       // Clear the figures but keep what stays the same from one entry to the next.
-      form.querySelectorAll("input").forEach((i) => { if (i.type === "checkbox") i.checked = false; else if (!keep.includes(i.name)) i.value = ""; });
+      form.querySelectorAll("input").forEach((i) => { if (i.type === "file") i.value = ""; else if (i.type === "checkbox") i.checked = false; else if (!keep.includes(i.name)) i.value = ""; });
       setNote({ ok: true, text: done });
     } catch {
       setNote({ ok: false, text: "Could not send. Your figures are still here; try again." });
@@ -41,20 +43,50 @@ function Footer({ busy, note }: { busy: boolean; note: Note }) {
   );
 }
 
-export function SheetForm({ parties }: { parties: string[] }) {
+export function SheetForm({ parties, ai }: { parties: string[]; ai: boolean }) {
   const [election, setElection] = useState("president");
   const [lga, setLga] = useState("Adavi");
   const [ward, setWard] = useState(1);
   const { busy, note, run } = useSave(parties);
+  const [reading, setReading] = useState("");
+
+  async function read(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    const form = input.form;
+    if (!file || !form) return;
+    // Clear first, so figures from an earlier sheet can never be saved as this one.
+    const fields = parties.map((p) => form.elements.namedItem(`v-${p}`) as HTMLInputElement);
+    fields.forEach((f) => (f.value = ""));
+    setReading("Reading the sheet…");
+    try {
+      const body = new FormData();
+      body.set("file", file.type === "application/pdf" ? file : new File([await shrink(file)], "sheet.jpg", { type: "image/jpeg" }));
+      const { sheet, error } = await readUpload(body);
+      if (!sheet) return setReading(error ?? "Could not read it.");
+      if (!sheet.readable) return setReading("The AI could not make out a result sheet. Type the figures in.");
+      parties.forEach((p, i) => (fields[i].value = sheet.votes[p]?.toString() ?? ""));
+      setReading(`Filled in by AI. Check every figure against the sheet before saving. ${sheet.notes}`);
+    } catch {
+      setReading("Could not read it. Type the figures in.");
+    }
+  }
+
   return (
     <form className="card" onSubmit={(e) => {
       e.preventDefault();
       const unit = String(new FormData(e.currentTarget).get("unit"));
+      setReading("");
       run(e.currentTarget, `Saved: ${lga}, ward ${ward}, unit ${unit}.`, ["wardUnits"], (d, votes) => saveSheet({
         election, lga, ward, votes, unit: Number(d.get("unit")), wardUnits: Number(d.get("wardUnits")), replace: d.has("replace"),
       }));
     }}>
       <h2>Kogi polling unit sheet (from IReV)</h2>
+      {ai && (
+        <label>Let AI read the sheet (optional)
+          <input type="file" accept="image/*,application/pdf" onChange={(e) => read(e.currentTarget)} />
+          {reading && <span role="status" className="mut">{reading}</span>}
+        </label>
+      )}
       <label>Election<select value={election} onChange={(e) => setElection(e.target.value)}>
         {Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       <label>Local government<select value={lga} onChange={(e) => { setLga(e.target.value); setWard(1); }}>

@@ -4,6 +4,8 @@ import { ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
 import { review } from "./actions";
+import { checkPhoto } from "./check";
+import { aiReady } from "@/lib/ai";
 
 const MESSAGES: Record<string, string> = {
   approved: "Approved.",
@@ -12,6 +14,8 @@ const MESSAGES: Record<string, string> = {
   OWN_ENTRY: "You cannot approve your own entry. Another supervisor or admin must.",
   NO_REASON: "Type a reason before returning an entry.",
   failed: "That did not save. Try again.",
+  checked: "AI check done. See the entry below.",
+  checkfailed: "The AI check did not work. Check the photo yourself.",
 };
 
 type Row = {
@@ -37,6 +41,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   const [pending, approved, people] = await Promise.all([list("pending"), list("approved"), db.from("profiles").select("id, full_name")]);
   const names = new Map((people.data ?? []).map((p) => [p.id, p.full_name]));
 
+  const checks = await db.from("ai_checks").select("report_id, readable, differences, notes")
+    .in("report_id", [...(pending.data ?? []), ...(approved.data ?? [])].map((r) => r.id));
+  const checked = new Map((checks.data ?? []).map((c) => [c.report_id, c]));
+
   const paths = [...(pending.data ?? []), ...(approved.data ?? [])].map((r) => r.sheet_path).filter(Boolean) as string[];
   const signed = paths.length ? (await db.storage.from("sheets").createSignedUrls(paths, 600)).data ?? [] : [];
   const urls = new Map(signed.map((s) => [s.path, s.signedUrl]));
@@ -44,6 +52,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   function card(r: Row) {
     const total = Object.values(r.votes).reduce((a, b) => a + b, 0);
     const url = r.sheet_path ? urls.get(r.sheet_path) : undefined;
+    const ai = checked.get(r.id);
     return (
       <form key={r.id} action={review} className="card">
         <b>{ELECTIONS[r.election]} · {r.lga} · {wardLabel(r.ward)}</b>
@@ -57,6 +66,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
         </tbody></table>
         {url ? <a href={url} target="_blank" rel="noreferrer">View result sheet photo</a>
           : <p className="bad">{r.sheet_path ? "Photo could not be loaded." : "No photo. Confirm the figures another way."}</p>}
+        {ai && (
+          <div>
+            <b className={ai.readable && ai.differences.length === 0 ? "ok" : "bad"}>
+              AI check: {!ai.readable ? "photo not readable" : ai.differences.length === 0 ? "figures match the photo" : "look again"}
+            </b>
+            {ai.readable && ai.differences.map((d: string) => <div key={d}>{d}</div>)}
+            {ai.notes && <div className="mut">{ai.notes}</div>}
+          </div>
+        )}
+        {url && aiReady && <p><button formAction={checkPhoto}>Check photo with AI</button></p>}
         <input type="hidden" name="id" value={r.id} />
         <input type="hidden" name="from" value={r.status} />
         <input type="hidden" name="lga" value={area} />
@@ -73,7 +92,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   return (
     <Shell me={me} title="Approvals">
       <Refresh />
-      {msg && MESSAGES[msg] && <p role="status" className={msg === "approved" || msg === "returned" ? "ok" : "bad"}>{MESSAGES[msg]}</p>}
+      {msg && MESSAGES[msg] && <p role="status" className={["approved", "returned", "checked"].includes(msg) ? "ok" : "bad"}>{MESSAGES[msg]}</p>}
       <form className="row">
         <select name="lga" defaultValue={area} key={area} aria-label="Local government">
           <option value="">All local governments</option>
