@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { ELECTIONS } from "@/lib/kogi";
+import { ALL_ELECTIONS } from "@/lib/kogi";
 import { unitExists } from "@/lib/units";
 
 const MESSAGES: Record<string, string> = {
@@ -16,6 +16,7 @@ const MESSAGES: Record<string, string> = {
   PHOTO_REQUIRED: "Take a photo of the result sheet before sending.",
   GPS_REQUIRED: "Your location is needed. Allow location for this site, then press Get my location.",
   BAD_PHOTO: "The photo did not upload properly. Take it again.",
+  ASSEMBLY_OFF: "State House of Assembly reporting is switched off. Ask your admin.",
   DUPLICATE: "This polling unit already has a result for this election. Ask your supervisor if it needs correcting.",
 };
 
@@ -28,7 +29,7 @@ export type UnitInput = {
 /** Sends one polling unit result. The database checks the assignment, the figures and the location. */
 export async function submitUnitReport(r: UnitInput): Promise<{ error?: string; gps?: string }> {
   await requireRole("field", "agent", "admin");
-  if (!Object.hasOwn(ELECTIONS, r.election) || !unitExists(r.lga, r.ward, r.unit)) return { error: "Choose a valid election and polling unit." };
+  if (!Object.hasOwn(ALL_ELECTIONS, r.election) || !unitExists(r.lga, r.ward, r.unit)) return { error: "Choose a valid election and polling unit." };
   const db = await userClient();
   const { data: id, error } = await db.rpc("submit_unit_report", {
     p_election: r.election, p_lga: r.lga, p_ward: r.ward, p_unit: r.unit, p_registered: r.registered,

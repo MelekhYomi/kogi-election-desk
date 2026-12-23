@@ -1,7 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
 import { SUPABASE_URL } from "@/lib/env";
-import { ELECTIONS, type Election } from "@/lib/kogi";
+import { ALL_ELECTIONS, type AnyElection } from "@/lib/kogi";
 import { getSettings } from "@/lib/settings";
 import { UNIT_NAMES, unitCode, unitName } from "@/lib/units";
 import { photoUrl } from "@/lib/candidates";
@@ -9,7 +9,7 @@ import { aiReady } from "@/lib/ai";
 import Shell from "../Shell";
 import UnitForm from "./UnitForm";
 
-type Mine = { id: number; election: Election; lga: string; ward: number; unit: number; status: string; return_reason: string | null; gps_check: string };
+type Mine = { id: number; election: AnyElection; lga: string; ward: number; unit: number; status: string; return_reason: string | null; gps_check: string };
 const GPS: Record<string, string> = { ok: "at the unit", far: "far from the unit", outside: "outside Kogi", no_unit_location: "location sent", none: "no location", desk: "desk entry" };
 
 /** The field agent's phone screen: send each polling unit's result with a photo and location. */
@@ -46,6 +46,8 @@ export default async function Page() {
   const reg = !desk && lga ? await db.from("unit_info").select("ward, unit, registered").eq("lga", lga).not("registered", "is", null) : null;
   const unitRegister = Object.fromEntries((reg?.data ?? []).map((u) => [`${lga}|${u.ward}|${u.unit}`, u.registered as number]));
   const codes = (parties.data ?? []).map((x) => x.code as string);
+  const wardParts = rules.state_assembly ? (await db.from("assembly_wards").select("lga, ward, part")).data ?? [] : [];
+  const parts = Object.fromEntries(wardParts.map((w) => [`${w.lga}|${w.ward}`, w.part as number]));
   const rows = (mine.data ?? []) as Mine[];
 
   let body: React.ReactNode;
@@ -57,7 +59,7 @@ export default async function Page() {
     body = <div className="card">No parties are set up yet. Ask your admin.</div>;
   } else {
     body = <UnitForm userId={me.id} units={units} parties={codes} candidates={people} gpsMode={rules.gps_mode}
-      photoRequired={rules.photo_required} desk={desk} ai={await aiReady()} unitRegister={unitRegister} />;
+      photoRequired={rules.photo_required} desk={desk} ai={await aiReady()} unitRegister={unitRegister} assembly={rules.state_assembly} parts={parts} />;
   }
 
   return (
@@ -80,7 +82,7 @@ export default async function Page() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id}>
-                  <td>{ELECTIONS[r.election]}<br /><span className="mut">{unitCode(r.lga, r.ward, r.unit)} · {unitName(r.lga, r.ward, r.unit)}</span></td>
+                  <td>{ALL_ELECTIONS[r.election]}<br /><span className="mut">{unitCode(r.lga, r.ward, r.unit)} · {unitName(r.lga, r.ward, r.unit)}</span></td>
                   <td className={r.status === "approved" ? "ok" : r.status === "returned" ? "bad" : "mut"}>
                     {r.status === "approved" ? "Approved" : r.status === "returned" ? `Returned: ${r.return_reason ?? ""}` : "Waiting"}
                     <br /><span className="mut">{GPS[r.gps_check] ?? ""}</span>

@@ -1,16 +1,20 @@
-import { contests, type Election } from "./kogi";
+import { assemblySeat, contests, type AnyElection } from "./kogi";
 
-/** The contest an LGA votes in: "Kogi State" for President, else its district or constituency. */
-export function seatOf(election: Election, lga: string): string {
+/**
+ * The contest an LGA votes in: "Kogi State" for President, else its district, constituency or assembly seat.
+ * For the assembly in a split LGA, part (1 or 2) picks the seat; without it there is no single answer.
+ */
+export function seatOf(election: AnyElection, lga: string, part = 0): string {
+  if (election === "assembly") return assemblySeat(lga, part);
   return Object.entries(contests(election)).find(([, list]) => list.includes(lga))?.[0] ?? "";
 }
 
-export type CandidateRow = { election: Election; contest: string; party: string; name: string };
+export type CandidateRow = { election: AnyElection; contest: string; party: string; name: string };
 
 /** Looks up a candidate's name by contest and party. */
 export function candidateBook(rows: CandidateRow[]) {
   const book = new Map(rows.map((r) => [`${r.election}|${r.contest}|${r.party}`, r.name]));
-  return (election: Election, contest: string, party: string) => book.get(`${election}|${contest}|${party}`) ?? "";
+  return (election: AnyElection, contest: string, party: string) => book.get(`${election}|${contest}|${party}`) ?? "";
 }
 
 /** "APC · Ahmed Musa", or just "APC" when no name is on file. */

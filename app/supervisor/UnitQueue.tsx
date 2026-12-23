@@ -1,4 +1,4 @@
-import { ELECTIONS, type Election } from "@/lib/kogi";
+import { ELECTIONS, type Election, ALL_ELECTIONS, type AnyElection } from "@/lib/kogi";
 import { unitCode, unitName } from "@/lib/units";
 import { userClient } from "@/lib/supabase";
 import { reviewUnit } from "./actions";
@@ -38,7 +38,7 @@ export default async function UnitQueue({ meId, area, unitRegister }: { meId: st
     const official = unitRegister.get(`${r.lga}|${r.ward}|${r.unit}`);
     return (
       <form key={r.id} action={reviewUnit} className="card">
-        <b>{ELECTIONS[r.election]} · {r.lga}</b>
+        <b>{ALL_ELECTIONS[r.election as AnyElection]} · {r.lga}</b>
         <div>{unitCode(r.lga, r.ward, r.unit)} · {unitName(r.lga, r.ward, r.unit)}</div>
         <div className="mut">By {names.get(r.entered_by) || "unknown"}, {time(r.entered_at)}.</div>
         <p className={gpsClass} style={{ margin: "6px 0" }}>

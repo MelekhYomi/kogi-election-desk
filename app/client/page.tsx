@@ -13,6 +13,7 @@ import { approvedResults } from "@/lib/results";
 import { getSettings } from "@/lib/settings";
 import { TOTAL_UNITS, unitsInLga } from "@/lib/units";
 import { SUPABASE_URL } from "@/lib/env";
+import KogiMap, { type Cell } from "../KogiMap";
 
 const n = (v: number) => v.toLocaleString("en-NG");
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "–");
@@ -177,6 +178,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
               </div>
               <section className="card s5" aria-labelledby="map">
                 <h2 id="map">Who leads where</h2>
+                <KogiMap selected={lga} href={href} cells={Object.fromEntries(Object.keys(WARDS).map((l): [string, Cell] => {
+                  const x = tally(rows, [l], parties);
+                  const [a, b] = x.ranked;
+                  if (!x.lgasIn || !a) return [l, { tip: `${l}: not reported` }];
+                  const level = a[1] === (b?.[1] ?? 0);
+                  const part = results.fromUnits.has(l) && (results.units[l] ?? 0) < unitsInLga(l);
+                  const share = x.valid ? Math.round((a[1] / x.valid) * 100) : 0;
+                  return [l, {
+                    color: level ? "var(--series-other)" : color(a[0]), strength: part ? "part" : "full",
+                    line2: level ? "Level" : `${a[0]} ${share}%`,
+                    tip: `${l}: ${level ? `level, ${a[0]} and ${b![0]}` : `${a[0]} leads with ${share}% (${n(a[1])} votes)`}${part ? `, ${results.units[l] ?? 0} of ${unitsInLga(l)} polling units in` : ""}`,
+                  }];
+                }))} />
+                <div className="maplegend">
+                  <span><i style={{ background: "var(--bg)", borderStyle: "dashed" }} />Not in yet</span>
+                  {byUnits && <span><i style={{ background: "color-mix(in srgb, var(--mut) 28%, var(--card))" }} />Some polling units in</span>}
+                  <span><i style={{ background: "color-mix(in srgb, var(--mut) 62%, var(--card))" }} />Complete</span>
+                  <span>Colour shows the leading party · schematic, not to scale</span>
+                </div>
                 {breakdown.map(([g, list]) => (
                   <div key={g} style={{ marginBottom: 10 }}>
                     {breakdown.length > 1 && <div className="mut" style={{ margin: "4px 0" }}>{g}</div>}

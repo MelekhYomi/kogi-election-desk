@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
-import { ELECTIONS, WARDS } from "@/lib/kogi";
+import { electionsOn, SPLIT_LGAS, WARDS } from "@/lib/kogi";
 import { ACCEPT, extension, MAX_BYTES, MEDIA } from "@/lib/media";
 import { shrink } from "@/lib/shrink";
 import { browserClient } from "@/lib/supabase-browser";
@@ -8,11 +8,13 @@ import { readMessage, submitReport } from "./actions";
 
 type Note = { ok: boolean; text: string } | null;
 
-export default function EntryForm({ userId, parties, ai, register }: {
-  userId: string; parties: string[]; ai: boolean; register: Record<string, number>;
+export default function EntryForm({ userId, parties, ai, register, assembly = false }: {
+  userId: string; parties: string[]; ai: boolean; register: Record<string, number>; assembly?: boolean;
 }) {
   const [election, setElection] = useState("president");
   const [lga, setLga] = useState("Adavi");
+  const [part, setPart] = useState(0);
+  const split = election === "assembly" ? SPLIT_LGAS[lga] : undefined;
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState<Note>(null);
   const [aiNote, setAiNote] = useState<Note>(null);
@@ -74,7 +76,9 @@ export default function EntryForm({ userId, parties, ai, register }: {
     const total = Object.values(votes).reduce((a, b) => a + b, 0);
     const fail = (text: string) => setNote({ ok: false, text });
     if (accredited > registered) return fail("Accredited voters cannot exceed registered voters.");
-    const official = register[lga];
+    if (split && !part) return fail(`${lga} has two assembly seats. Choose the seat.`);
+    // A split seat is only part of the LGA, so the LGA's register does not apply to it.
+    const official = split ? 0 : register[lga];
     if (official && accredited > official) return fail(`Accredited voters cannot exceed INEC's register for ${lga} (${official.toLocaleString("en-NG")}).`);
     if (official && registered !== official && !window.confirm(`Registered voters (${registered.toLocaleString("en-NG")}) differ from INEC's register for ${lga} (${official.toLocaleString("en-NG")}). Send anyway? The supervisor will see a warning.`)) return;
     if (total + rejected > accredited) return fail("Party votes plus rejected votes exceed accredited voters.");
@@ -84,7 +88,7 @@ export default function EntryForm({ userId, parties, ai, register }: {
     try {
       const file = attachment(data);
       const result = await submitReport({
-        election, lga, registered, accredited, rejected, votes,
+        election, lga, part: split ? part : 0, registered, accredited, rejected, votes,
         sheetPath: file ? await upload(file) : null, message: String(data.get("message")),
         fieldAgent: String(data.get("fieldAgent")), channel: String(data.get("channel")),
       });
@@ -92,7 +96,7 @@ export default function EntryForm({ userId, parties, ai, register }: {
       form.reset();
       uploaded.current = null;
       setAiNote(null);
-      setNote({ ok: true, text: `Sent to supervisor: ${lga}.` });
+      setNote({ ok: true, text: `Sent to supervisor: ${split ? split[part - 1] : lga}.` });
     } catch (err) {
       fail(`${reason(err)} Your figures are still here.`);
     } finally {
@@ -109,15 +113,24 @@ export default function EntryForm({ userId, parties, ai, register }: {
       <h2>New LGA report</h2>
       <div className="fields">
       <label>Election
-        <select value={election} onChange={(e) => setElection(e.target.value)}>
-          {Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        <select value={election} onChange={(e) => { setElection(e.target.value); setPart(0); }}>
+          {electionsOn(assembly).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
       </label>
       <label>Local government
-        <select value={lga} onChange={(e) => setLga(e.target.value)}>
+        <select value={lga} onChange={(e) => { setLga(e.target.value); setPart(0); }}>
           {Object.keys(WARDS).map((l) => <option key={l}>{l}</option>)}
         </select>
       </label>
+      {split && (
+        <label>Assembly seat
+          <select value={part} onChange={(e) => setPart(Number(e.target.value))} required>
+            <option value={0}>Choose…</option>
+            <option value={1}>{split[0]}</option>
+            <option value={2}>{split[1]}</option>
+          </select>
+        </label>
+      )}
       <label>Field agent name<input name="fieldAgent" required maxLength={80} /></label>
       <label>Received by<select name="channel"><option value="chat">Chat</option><option value="phone">Phone call</option></select></label>
       </div>

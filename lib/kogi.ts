@@ -33,3 +33,30 @@ export const OTHER_STATES = [
   "Ekiti", "Enugu", "FCT", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kwara", "Lagos", "Nasarawa",
   "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara",
 ];
+
+/* State House of Assembly: shown only when the admin switches it on (Settings, Reporting rules). */
+
+export const ALL_ELECTIONS = { ...ELECTIONS, assembly: "State House of Assembly" } as const;
+export type AnyElection = keyof typeof ALL_ELECTIONS;
+
+/** LGAs with two assembly seats. Which ward belongs to which seat is set by the admin. */
+export const SPLIT_LGAS: Record<string, [string, string]> = {
+  Ankpa: ["Ankpa I", "Ankpa II"], Dekina: ["Dekina I", "Dekina II"], Lokoja: ["Lokoja I", "Lokoja II"], Okene: ["Okene I", "Okene II"],
+};
+const SINGLE_NAMES: Record<string, string> = { "Kogi (KK)": "Kogi (Koton-Karfe)" };
+
+/** Seat name for an LGA, and part 1 or 2 in a split LGA (0 = not known yet). */
+export const assemblySeat = (lga: string, part = 0) =>
+  SPLIT_LGAS[lga] ? (part === 1 || part === 2 ? SPLIT_LGAS[lga][part - 1] : "") : SINGLE_NAMES[lga] ?? lga;
+
+/** The 25 seats, by senatorial district. */
+export const ASSEMBLY_SEATS: { name: string; lga: string; part: number; district: string }[] =
+  Object.entries(SENATE_DISTRICTS).flatMap(([district, lgas]) => lgas.flatMap((lga) =>
+    SPLIT_LGAS[lga] ? [1, 2].map((part) => ({ name: assemblySeat(lga, part), lga, part, district })) : [{ name: assemblySeat(lga), lga, part: 0, district }]));
+
+/** Races for candidates: the national contests, or the 25 assembly seats. */
+export const races = (e: AnyElection): string[] => (e === "assembly" ? ASSEMBLY_SEATS.map((s) => s.name) : Object.keys(contests(e)));
+
+/** Which elections a screen offers, given the admin's switch. */
+export const electionsOn = (assembly: boolean) =>
+  Object.entries(assembly ? ALL_ELECTIONS : ELECTIONS) as [AnyElection, string][];

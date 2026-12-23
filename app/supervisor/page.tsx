@@ -1,12 +1,12 @@
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { ELECTIONS, WARDS, type Election } from "@/lib/kogi";
+import { ELECTIONS, WARDS, type Election, ALL_ELECTIONS, type AnyElection } from "@/lib/kogi";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
 import { review } from "./actions";
 import { checkPhoto } from "./check";
 import { aiReady } from "@/lib/ai";
-import { registerIssue } from "@/lib/candidates";
+import { registerIssue, seatOf } from "@/lib/candidates";
 import { getSettings } from "@/lib/settings";
 import Link from "next/link";
 import UnitQueue from "./UnitQueue";
@@ -23,7 +23,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 type Row = {
-  id: number; election: Election; lga: string; message: string | null; registered: number; accredited: number; rejected: number;
+  id: number; election: AnyElection; part?: number; lga: string; message: string | null; registered: number; accredited: number; rejected: number;
   votes: Record<string, number>; field_agent: string; channel: string; sheet_path: string | null;
   status: "pending" | "approved"; entered_by: string; entered_at: string;
 };
@@ -66,7 +66,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
     const ai = checked.get(r.id);
     return (
       <form key={r.id} action={review} className="card">
-        <b>{ELECTIONS[r.election]} · {r.lga}</b>
+        <b>{ALL_ELECTIONS[r.election]} · {r.part ? seatOf("assembly", r.lga, r.part) : r.lga}</b>
         <div className="mut">From {r.field_agent} by {r.channel}. Entered by {names.get(r.entered_by) || "unknown"}, {time(r.entered_at)}.</div>
         <table><tbody>
           {Object.entries(r.votes).sort().map(([p, v]) => <tr key={p}><td>{p}</td><td>{n(v)}</td></tr>)}
@@ -74,9 +74,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
           <tr><td>Rejected</td><td>{n(r.rejected)}</td></tr>
           <tr><td>Accredited</td><td>{n(r.accredited)}</td></tr>
           <tr><td>Registered</td><td>{n(r.registered)}</td></tr>
-          {register[r.lga] ? <tr><td>INEC register</td><td>{n(register[r.lga])}</td></tr> : null}
+          {register[r.lga] && !r.part ? <tr><td>INEC register</td><td>{n(register[r.lga])}</td></tr> : null}
         </tbody></table>
-        {(() => { const issue = registerIssue(register, r.lga, r.registered, r.accredited); return issue ? <p className="bad">{issue} Confirm with the field agent before approving.</p> : null; })()}
+        {(() => { const issue = r.part ? "" : registerIssue(register, r.lga, r.registered, r.accredited); return issue ? <p className="bad">{issue} Confirm with the field agent before approving.</p> : null; })()}
         {r.message && <p style={{ whiteSpace: "pre-wrap" }}><span className="mut">Agent&apos;s message:</span><br />{r.message}</p>}
         {url ? <a href={url} target="_blank" rel="noreferrer">Open the agent&apos;s file</a>
           : <p className="bad">{r.sheet_path ? "The file could not be loaded." : "No file attached. Confirm the figures against the message or by phone."}</p>}

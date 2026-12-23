@@ -29,7 +29,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           <button>Ask the admin for a new password</button>
         </form>
       ) : !sent && <p><a href="/login?forgot=1">Forgot your password?</a></p>}
-      <p className="mut">Accounts are created by the admin. Results shown here are unofficial.</p>
+      <p className="mut">Accounts are created by the admin. Results shown here are unofficial. <a href="/privacy">Privacy notice</a></p>
     </main>
   );
 }

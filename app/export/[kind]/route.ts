@@ -1,21 +1,10 @@
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { ELECTIONS, SENATE_DISTRICTS, type Election } from "@/lib/kogi";
+import { ALL_ELECTIONS, SENATE_DISTRICTS, type AnyElection } from "@/lib/kogi";
 import { candidateBook, seatOf, type CandidateRow } from "@/lib/candidates";
 import { getSettings } from "@/lib/settings";
 import { unitCode, unitName } from "@/lib/units";
-
-type Cell = string | number | null | undefined;
-
-/** Spreadsheet-safe CSV: quotes every field, and stops a cell being read as a formula. */
-function csv(rows: Cell[][]): string {
-  const cell = (v: Cell) => {
-    let s = v == null ? "" : String(v);
-    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s)) s = `'${s}`;
-    return `"${s.replace(/"/g, '""')}"`;
-  };
-  return "\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
-}
+import { csv } from "@/lib/csv";
 
 const lagos = (v: string | null) => (v ? new Date(v).toLocaleString("en-GB", { timeZone: "Africa/Lagos" }) : "");
 const district = (lga: string) => Object.entries(SENATE_DISTRICTS).find(([, l]) => l.includes(lga))?.[0] ?? "";
@@ -37,15 +26,15 @@ function file(name: string, body: string) {
 export async function GET(request: Request, { params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   const url = new URL(request.url);
-  const election = (Object.hasOwn(ELECTIONS, url.searchParams.get("e") ?? "") ? url.searchParams.get("e") : "president") as Election;
+  const election = (Object.hasOwn(ALL_ELECTIONS, url.searchParams.get("e") ?? "") ? url.searchParams.get("e") : "president") as AnyElection;
+  const ELECTIONS = ALL_ELECTIONS;
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
   const db = await userClient();
 
   if (kind === "results") {
     await requireRole("client", "supervisor", "admin");
     const [reports, parties, cands, reg] = await Promise.all([
-      db.from("reports").select("lga, registered, accredited, rejected, votes, field_agent, channel, entered_at, reviewed_at")
-        .eq("election", election).eq("status", "approved").order("lga"),
+      db.from("reports").select("*").eq("election", election).eq("status", "approved").order("lga"),
       db.from("parties").select("code").eq("active", true).order("code"),
       db.from("candidates").select("election, contest, party, name").eq("election", election),
       db.from("lga_register").select("lga, registered"),
@@ -59,8 +48,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
       ...codes.flatMap((p) => [`${p} votes`, `${p} candidate`]), "Field agent", "Received by", "Entered", "Approved"];
     const rows = reports.data.map((r) => {
       const votes = r.votes as Record<string, number>;
-      const seat = seatOf(election, r.lga);
-      return [ELECTIONS[election], r.lga, district(r.lga), seat, r.registered, register[r.lga] ?? "", r.accredited, r.rejected,
+      const seat = seatOf(election, r.lga, r.part ?? 0);
+      return [ELECTIONS[election], r.lga, district(r.lga), seat, r.registered, r.part ? "" : register[r.lga] ?? "", r.accredited, r.rejected,
         Object.values(votes).reduce((a, b) => a + b, 0), ...codes.flatMap((p) => [votes[p] ?? 0, book(election, seat, p)]),
         r.field_agent, r.channel, lagos(r.entered_at), lagos(r.reviewed_at)];
     });
@@ -120,7 +109,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
     const names = new Map((people.data ?? []).map((p) => [p.id, p.full_name]));
     const head = ["When", "Decision", "Election", "LGA", "Report", "Decided by", "Reason", "Entered by", "Entered"];
     const rows = events.data.map((e) => {
-      const r = (Array.isArray(e.reports) ? e.reports[0] : e.reports) as { election: Election; lga: string; entered_by: string; entered_at: string } | null;
+      const r = (Array.isArray(e.reports) ? e.reports[0] : e.reports) as { election: AnyElection; lga: string; entered_by: string; entered_at: string } | null;
       return [lagos(e.at), e.action === "approved" ? "Approved" : "Returned", r ? ELECTIONS[r.election] : "", r?.lga ?? "", e.report_id,
         names.get(e.by_user) ?? "", e.reason ?? "", r ? names.get(r.entered_by) ?? "" : "", lagos(r?.entered_at ?? null)];
     });

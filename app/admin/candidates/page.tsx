@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
-import { contests, ELECTIONS, type Election } from "@/lib/kogi";
+import { ALL_ELECTIONS, electionsOn, races as racesOf, type AnyElection } from "@/lib/kogi";
 import Shell from "../../Shell";
 import AdminTabs from "../AdminTabs";
 import { importCandidates, saveCandidatePhoto, saveCandidates } from "../actions";
@@ -25,8 +25,8 @@ const MESSAGES: Record<string, [string, boolean]> = {
 export default async function Candidates({ searchParams }: { searchParams: Promise<{ e?: string; c?: string; msg?: string }> }) {
   const me = await requireRole("admin");
   const query = await searchParams;
-  const election = (Object.hasOwn(ELECTIONS, query.e ?? "") ? query.e : "president") as Election;
-  const races = Object.keys(contests(election));
+  const election = (Object.hasOwn(ALL_ELECTIONS, query.e ?? "") ? query.e : "president") as AnyElection;
+  const races = racesOf(election);
   const contest = races.includes(query.c ?? "") ? query.c! : races[0];
   const db = await userClient();
   const [parties, all, rules] = await Promise.all([
@@ -51,12 +51,12 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
       </div>
       {(parties.error || all.error) && <p className="bad">Could not load candidates. Run 009_candidates_register.sql if you have not.</p>}
       <nav className="tabs" aria-label="Election">
-        {Object.entries(ELECTIONS).map(([k, v]) => <Link key={k} href={href(k)} aria-current={k === election ? "page" : undefined}>{v}</Link>)}
+        {electionsOn(rules.state_assembly || election === "assembly").map(([k, v]) => <Link key={k} href={href(k)} aria-current={k === election ? "page" : undefined}>{v}</Link>)}
       </nav>
       <div className="split">
         <div>
           <form action={saveCandidates} className="card" style={{ margin: 0 }}>
-            <h2>{ELECTIONS[election]} · {contest}</h2>
+            <h2>{ALL_ELECTIONS[election]} · {contest}</h2>
             <input type="hidden" name="e" value={election} />
             <input type="hidden" name="c" value={contest} />
             <p className="mut">One name per party on the ballot. Leave a box blank if that party has no candidate here.</p>

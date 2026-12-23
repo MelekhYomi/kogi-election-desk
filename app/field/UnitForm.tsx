@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ELECTIONS, type Election } from "@/lib/kogi";
+import { ALL_ELECTIONS, electionsOn, SPLIT_LGAS, type AnyElection } from "@/lib/kogi";
 import { seatOf } from "@/lib/candidates";
 import { shrink } from "@/lib/shrink";
 import { browserClient } from "@/lib/supabase-browser";
@@ -27,14 +27,16 @@ const GPS_TEXT: Record<string, [string, boolean]> = {
  * One polling unit result. Field agents are locked to their assignment and send their location;
  * desk staff can choose any unit. Figures are kept on the device until they are sent.
  */
-export default function UnitForm({ userId, units, parties, candidates, gpsMode, photoRequired, desk, ai, unitRegister }: {
+export default function UnitForm({ userId, units, parties, candidates, gpsMode, photoRequired, desk, ai, unitRegister, assembly = false, parts = {} }: {
   userId: string; units: Units; parties: string[];
   candidates: Record<string, Record<string, Person>>;  // "election|contest" -> party -> person
   gpsMode: GpsMode; photoRequired: boolean; desk: boolean; ai: boolean;
   unitRegister: Record<string, number>;               // "lga|ward|unit" -> registered voters
+  assembly?: boolean;                                  // State House of Assembly switched on
+  parts?: Record<string, number>;                      // "lga|ward" -> assembly seat 1 or 2 in a split LGA
 }) {
   const lgas = Object.keys(units);
-  const [election, setElection] = useState<Election>("president");
+  const [election, setElection] = useState<AnyElection>("president");
   const [lga, setLga] = useState(lgas[0] ?? "");
   const wards = Object.keys(units[lga] ?? {});
   const [ward, setWard] = useState(wards[0] ?? "");
@@ -63,12 +65,13 @@ export default function UnitForm({ userId, units, parties, candidates, gpsMode, 
 
   // Bring back figures typed before a lost signal or a closed browser.
   useEffect(() => {
-    if (askGps) locate();
+    // Ask for location only after the agent presses the button when it is optional; when required, ask at once.
+    if (askGps && gpsMode === "require") locate();
     const saved = localStorage.getItem(`${DRAFT}-${userId}`);
     if (!saved || !formRef.current) return;
     try {
       const d = JSON.parse(saved) as Record<string, string>;
-      if (d.election && Object.hasOwn(ELECTIONS, d.election)) setElection(d.election as Election);
+      if (d.election && Object.hasOwn(ALL_ELECTIONS, d.election) && (assembly || d.election !== "assembly")) setElection(d.election as AnyElection);
       if (d.lga && units[d.lga]) setLga(d.lga);
       if (d.ward) setWard(d.ward);
       if (d.unit) setUnit(d.unit);
@@ -104,7 +107,8 @@ export default function UnitForm({ userId, units, parties, candidates, gpsMode, 
     return path;
   }
 
-  const seat = seatOf(election, lga);
+  const seat = election === "assembly" ? seatOf("assembly", lga, parts[`${lga}|${ward}`] ?? 0) : seatOf(election, lga);
+  const seatUnknown = election === "assembly" && Boolean(SPLIT_LGAS[lga]) && !seat;
   const people = candidates[`${election}|${seat}`] ?? {};
   const registerHere = unitRegister[`${lga}|${ward}|${unit}`];
 
@@ -159,7 +163,7 @@ export default function UnitForm({ userId, units, parties, candidates, gpsMode, 
       f.reset();
       uploaded.current = null;
       const [text, ok] = GPS_TEXT[r.gps ?? ""] ?? ["Sent.", true];
-      setNote({ ok, text: `Sent to supervisor: ${ELECTIONS[election]}, unit ${unit.padStart(3, "0")}. ${text}` });
+      setNote({ ok, text: `Sent to supervisor: ${ALL_ELECTIONS[election]}, unit ${unit.padStart(3, "0")}. ${text}` });
     } catch {
       fail("No connection. Your figures are kept on this phone. Press Send again when you have signal.");
     } finally {
@@ -176,8 +180,8 @@ export default function UnitForm({ userId, units, parties, candidates, gpsMode, 
       <h2>Polling unit result</h2>
       <div className="fields">
         <label>Election
-          <select value={election} onChange={(e) => setElection(e.target.value as Election)}>
-            {Object.entries(ELECTIONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          <select value={election} onChange={(e) => setElection(e.target.value as AnyElection)}>
+            {electionsOn(assembly).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
         {lgas.length > 1 ? (
@@ -199,11 +203,16 @@ export default function UnitForm({ userId, units, parties, candidates, gpsMode, 
         </label>
       </div>
       {seat && election !== "president" && <p className="mut">Race: {seat}. Only this race&apos;s candidates are shown.</p>}
+      {seatUnknown && <p className="warn">{lga} has two assembly seats and this ward is not yet assigned to one. You can still send; the admin will assign the ward.</p>}
 
       {askGps && (
         <div className="gps">
           <button type="button" onClick={locate}>Get my location</button>
           {gpsNote && <span className={gpsNote.ok ? "ok" : "bad"}>{gpsNote.text}</span>}
+          <span className="mut" style={{ flexBasis: "100%" }}>
+            Your location is saved with this result only, to confirm it was sent from the polling unit. Supervisors and admins see it;
+            it is deleted after the election. <a href="/privacy" target="_blank" rel="noreferrer">Privacy notice</a>
+          </span>
         </div>
       )}
 

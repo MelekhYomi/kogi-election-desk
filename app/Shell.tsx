@@ -4,19 +4,21 @@ import SideToggle from "./SideToggle";
 import { ROLES, type Role } from "@/lib/roles";
 import { userClient } from "@/lib/supabase";
 import { signOut } from "./actions";
+import { getSettings } from "@/lib/settings";
 
 type Item = [href: string, label: string, sub?: boolean];
 const REPORT: Item = ["/client", "Results report"], CMP: Item = ["/compare", "Field vs IReV"], NAT: Item = ["/national", "National picture"];
 const ENTER: Item = ["/agent", "Enter results"], IREV: Item = ["/irev", "IReV entry"], APPROVE: Item = ["/supervisor", "Approvals"];
+const SIT: Item = ["/situation", "Situation room"];
 const FEED: Item = ["/activity", "Activity"], UNITS: Item = ["/field", "Polling unit results"];
 const ADMIN: Item[] = [["/admin", "Users", true], ["/admin/parties", "Parties", true], ["/admin/candidates", "Candidates", true], ["/admin/settings", "Settings", true]];
 
 /** The side menu, grouped by what each role does. */
 const NAV: Record<Role, [group: string, items: Item[]][]> = {
-  admin: [["Results", [REPORT, CMP, NAT]], ["Desk work", [ENTER, UNITS, APPROVE, IREV, FEED]], ["Admin", ADMIN]],
-  supervisor: [["Desk work", [APPROVE, IREV, FEED]], ["Results", [REPORT, CMP, NAT]]],
+  admin: [["Results", [SIT, REPORT, CMP, NAT]], ["Desk work", [ENTER, UNITS, APPROVE, IREV, FEED]], ["Admin", ADMIN]],
+  supervisor: [["Desk work", [APPROVE, IREV, FEED]], ["Results", [SIT, REPORT, CMP, NAT]]],
   agent: [["Desk work", [ENTER, UNITS, IREV]]],
-  client: [["Results", [REPORT, CMP, NAT]]],
+  client: [["Results", [SIT, REPORT, CMP, NAT]]],
   field: [["Report", [["/field", "Send results"]]]],
 };
 
@@ -25,8 +27,11 @@ export default async function Shell({ me, title, actions, children }: {
 }) {
   // Admins see password requests on every screen, not only on the Users page.
   let asked = 0;
+  const db = await userClient();
+  // The State House of Assembly page appears under Results only when the admin has switched it on.
+  const assembly = me.role !== "agent" && me.role !== "field" && (await getSettings(db)).state_assembly;
   if (me.role === "admin") {
-    const { count } = await (await userClient()).from("profiles")
+    const { count } = await db.from("profiles")
       .select("id", { count: "exact", head: true }).not("reset_requested_at", "is", null).eq("active", true);
     asked = count ?? 0;
   }
@@ -41,7 +46,7 @@ export default async function Shell({ me, title, actions, children }: {
           {NAV[me.role].map(([group, items]) => (
             <div key={group} style={{ display: "contents" }}>
               <div className="group">{group}</div>
-              {items.map(([href, label, sub]) => <NavLink key={href} href={href} label={label} sub={sub} exact={href === "/admin"} />)}
+              {(group === "Results" && assembly ? [...items, ["/assembly", "State Assembly"] as Item] : items).map(([href, label, sub]) => <NavLink key={href} href={href} label={label} sub={sub} exact={href === "/admin"} />)}
             </div>
           ))}
         </nav>

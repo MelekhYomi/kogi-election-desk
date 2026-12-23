@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { userClient } from "./supabase";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /** The admin's switches (Admin > Settings). Defaults apply until 011_unit_reports.sql has run. */
@@ -20,8 +22,13 @@ export const GPS_MODES: Record<GpsMode, string> = {
   require: "Require: no report without a location",
 };
 
-export async function getSettings(db: SupabaseClient): Promise<Settings> {
+/** Read once per request: the menu and the page both ask, but only one query is sent. */
+const readSettings = cache(async (): Promise<Settings> => {
+  const db = await userClient();
   const { data, error } = await db.from("app_settings").select("*").maybeSingle();
   if (error || !data) return DEFAULTS;
   return { ...DEFAULTS, ...(data as Partial<Settings>) };
-}
+});
+
+// The client argument is kept so callers read naturally; the signed-in user's own client is used.
+export const getSettings = (_db?: SupabaseClient): Promise<Settings> => readSettings();

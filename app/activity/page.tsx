@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
 import { compare, type FieldRow, type IrevWard } from "@/lib/compare";
-import { ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
+import { ELECTIONS, WARDS, wardLabel, type Election, ALL_ELECTIONS, type AnyElection } from "@/lib/kogi";
 import { registerIssue } from "@/lib/candidates";
 import { unitCode, unitName } from "@/lib/units";
 import Shell from "../Shell";
@@ -48,7 +48,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
     db.from("unit_reports").select("id, election, lga, ward, unit, gps_check, gps_distance_m").eq("status", "pending").in("gps_check", ["far", "outside", "none"]).limit(30),
   ]);
   const unitTitle = (u: { election: string; lga: string; ward: number; unit: number }) =>
-    `${ELECTIONS[u.election as Election]} · ${unitCode(u.lga, u.ward, u.unit)} ${unitName(u.lga, u.ward, u.unit)}`;
+    `${ALL_ELECTIONS[u.election as AnyElection]} · ${unitCode(u.lga, u.ward, u.unit)} ${unitName(u.lga, u.ward, u.unit)}`;
   const name = (id: string) => (people.data ?? []).find((p) => p.id === id)?.full_name || "someone";
 
   // Needs attention: IReV mismatches, and waiting entries that do not match the register.
@@ -62,13 +62,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
 
   const items: Item[] = [
     ...(entries.data ?? []).map((r): Item => ({
-      at: r.entered_at, kind: "entry", title: `${ELECTIONS[r.election as Election]} · ${r.lga}`,
+      at: r.entered_at, kind: "entry", title: `${ALL_ELECTIONS[r.election as AnyElection]} · ${r.lga}`,
       detail: `From ${r.field_agent} by ${r.channel}, entered by ${name(r.entered_by)}`, href: `/supervisor?lga=${encodeURIComponent(r.lga)}`,
     })),
     ...(decisions.data ?? []).map((d): Item => {
       const r = (Array.isArray(d.reports) ? d.reports[0] : d.reports) as { election: Election; lga: string } | null;
       return {
-        at: d.at, kind: d.action === "approved" ? "approved" : "returned", title: r ? `${ELECTIONS[r.election]} · ${r.lga}` : "Report",
+        at: d.at, kind: d.action === "approved" ? "approved" : "returned", title: r ? `${ALL_ELECTIONS[r.election as AnyElection]} · ${r.lga}` : "Report",
         detail: `By ${name(d.by_user)}${d.reason ? `: "${d.reason}"` : ""}`, href: `/supervisor${r ? `?lga=${encodeURIComponent(r.lga)}` : ""}`,
       };
     }),
@@ -85,7 +85,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
       };
     }),
     ...(sheets.data ?? []).map((s): Item => ({
-      at: s.entered_at, kind: "irev", title: `${ELECTIONS[s.election as Election]} · ${s.lga}`,
+      at: s.entered_at, kind: "irev", title: `${ALL_ELECTIONS[s.election as AnyElection]} · ${s.lga}`,
       detail: `${wardLabel(s.lga, s.ward)}, unit ${String(s.unit).padStart(3, "0")}, typed in by ${name(s.entered_by)}`, href: `/compare?e=${s.election}`,
     })),
   ].filter((i) => KINDS[filter][1].includes(i.kind)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 80);
@@ -139,7 +139,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
           <h3>Waiting entries that do not match INEC&apos;s register</h3>
           {offRegister.length ? (
             <ul>{offRegister.map(({ r, issue }) => (
-              <li key={r.id}><Link href={`/supervisor?lga=${encodeURIComponent(r.lga)}`}>{ELECTIONS[r.election as Election]} · {r.lga}</Link> <span className="mut">{issue}</span></li>
+              <li key={r.id}><Link href={`/supervisor?lga=${encodeURIComponent(r.lga)}`}>{ALL_ELECTIONS[r.election as AnyElection]} · {r.lga}</Link> <span className="mut">{issue}</span></li>
             ))}</ul>
           ) : <p className="mut">{Object.keys(register).length ? "None." : "No register on file yet. Add it under Admin, Settings."}</p>}
         </section>

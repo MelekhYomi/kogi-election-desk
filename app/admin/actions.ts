@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { adminClient } from "@/lib/supabase";
 import { isRole } from "@/lib/roles";
 import { cleanPhone, defaultPassword, phoneOk } from "@/lib/accounts";
-import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
+import { ALL_ELECTIONS, races, SPLIT_LGAS, WARDS, type AnyElection } from "@/lib/kogi";
 import { DEFAULT_MODEL, testConnection, type Provider } from "@/lib/ai";
 import { parseCode, unitExists, UNIT_NAMES } from "@/lib/units";
 import type { GpsMode, Level } from "@/lib/settings";
@@ -144,7 +144,7 @@ export async function saveRules(form: FormData) {
   const on = (k: string) => form.get(k) === "yes";
   const { error } = await adminClient().from("app_settings").upsert({
     id: true, reporting_level: level, gps_mode: gps, gps_radius_m: radius, photo_required: on("photo_required"),
-    show_candidates: on("show_candidates"), show_candidate_photos: on("show_candidate_photos"),
+    show_candidates: on("show_candidates"), show_candidate_photos: on("show_candidate_photos"), state_assembly: on("state_assembly"),
     updated_by: me.id, updated_at: new Date().toISOString(),
   });
   settings(error ? "failed" : "rules");
@@ -200,9 +200,9 @@ const candidatesPage = (e: string, c: string, msg: string): never =>
   redirect(`/admin/candidates?e=${e}&c=${encodeURIComponent(c)}&msg=${msg}`);
 
 function race(form: FormData) {
-  const election = String(form.get("e") ?? "") as Election;
+  const election = String(form.get("e") ?? "") as AnyElection;
   const contest = String(form.get("c") ?? "");
-  if (!Object.hasOwn(ELECTIONS, election) || !Object.hasOwn(contests(election), contest)) redirect("/admin/candidates?msg=invalid");
+  if (!Object.hasOwn(ALL_ELECTIONS, election) || !races(election).includes(contest)) redirect("/admin/candidates?msg=invalid");
   return { election, contest };
 }
 
@@ -322,4 +322,79 @@ export async function saveCandidatePhoto(form: FormData) {
   const { error } = await db.from("candidates").update({ photo_path: path }).eq("election", election).eq("contest", contest).eq("party", party);
   if (!error && old) await db.storage.from("candidate-photos").remove([old]);
   candidatesPage(election, contest, error ? "failed" : "photo");
+}
+
+/* Election timetable (public home page) */
+
+export async function saveTimetable(form: FormData) {
+  await requireRole("admin");
+  const db = adminClient();
+  const ids = form.getAll("id").map(String);
+  const rows: { id?: number; title: string; day: string; note: string; is_poll: boolean; updated_at: string }[] = [];
+  const drop: number[] = [];
+  const now = new Date().toISOString();
+  for (const key of [...ids, "new"]) {
+    const title = text(form.get(`t-${key}`), 120), day = String(form.get(`d-${key}`) ?? ""), note = text(form.get(`n-${key}`), 200);
+    if (key !== "new" && form.get(`x-${key}`) === "yes") { drop.push(Number(key)); continue; }
+    if (key === "new" && !title && !day) continue;
+    if (title.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) settings("badtimetable");
+    rows.push({ ...(key === "new" ? {} : { id: Number(key) }), title, day, note, is_poll: form.get(`p-${key}`) === "yes", updated_at: now });
+  }
+  const old = rows.filter((r) => r.id), fresh = rows.filter((r) => !r.id);
+  const results = await Promise.all([
+    old.length ? db.from("timetable").upsert(old) : { error: null },
+    fresh.length ? db.from("timetable").insert(fresh) : { error: null },
+    drop.length ? db.from("timetable").delete().in("id", drop) : { error: null },
+  ]);
+  settings(results.some((r) => r.error) ? "failed" : "timetable");
+}
+
+/** For Ankpa, Dekina, Lokoja and Okene: which assembly seat each ward belongs to. */
+export async function saveSeatWards(form: FormData) {
+  await requireRole("admin");
+  const keep: { lga: string; ward: number; part: number }[] = [];
+  const clear: { lga: string; ward: number }[] = [];
+  for (const lga of Object.keys(SPLIT_LGAS)) {
+    for (let ward = 1; ward <= (WARDS[lga] ?? 0); ward++) {
+      const v = Number(form.get(`s-${lga}-${ward}`));
+      if (v === 1 || v === 2) keep.push({ lga, ward, part: v }); else clear.push({ lga, ward });
+    }
+  }
+  const db = adminClient();
+  const saved = keep.length ? await db.from("assembly_wards").upsert(keep) : { error: null };
+  const removed = await Promise.all(Object.keys(SPLIT_LGAS).map((lga) => {
+    const wards = clear.filter((c) => c.lga === lga).map((c) => c.ward);
+    return wards.length ? db.from("assembly_wards").delete().eq("lga", lga).in("ward", wards) : Promise.resolve({ error: null });
+  }));
+  settings(saved.error || removed.some((r) => r.error) ? "failed" : "seats");
+}
+
+/* Privacy clean-up (NDPA 2023): delete sheet photos and agents' locations entered before a date. Figures and decisions stay. */
+
+export async function purgeMedia(form: FormData) {
+  const me = await requireRole("admin");
+  const day = String(form.get("before") ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || form.get("confirm") !== "DELETE") settings("badpurge");
+  const before = `${day}T00:00:00+01:00`;
+  const db = adminClient();
+  let photos = 0, locations = 0;
+  for (const table of ["reports", "unit_reports"] as const) {
+    // Photos: remove the files, then the links to them, a batch at a time.
+    for (;;) {
+      const { data, error } = await db.from(table).select("id, sheet_path").lt("entered_at", before).not("sheet_path", "is", null).limit(500);
+      if (error) { if (table === "unit_reports") break; settings("failed"); }
+      if (!data?.length) break;
+      const paths = data.map((r) => r.sheet_path as string);
+      const removed = await db.storage.from("sheets").remove(paths);
+      if (removed.error) settings("failed");
+      const { error: upd } = await db.from(table).update({ sheet_path: null }).in("id", data.map((r) => r.id));
+      if (upd) settings("failed");
+      photos += data.length;
+    }
+  }
+  const loc = await db.from("unit_reports").update({ lat: null, lng: null, accuracy_m: null }, { count: "exact" })
+    .lt("entered_at", before).not("lat", "is", null);
+  locations = loc.count ?? 0;
+  await db.from("privacy_log").insert({ action: "photos and locations deleted", before_day: day, photos, locations, by_user: me.id });
+  settings("purged");
 }
