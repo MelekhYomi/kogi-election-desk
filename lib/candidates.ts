@@ -27,3 +27,7 @@ export function registerIssue(register: Register, lga: string, registered: numbe
   if (registered !== official) return `Registered (${registered.toLocaleString("en-NG")}) differs from INEC's register (${official.toLocaleString("en-NG")}).`;
   return "";
 }
+
+/** Public address of a candidate photo in the candidate-photos bucket. */
+export const photoUrl = (base: string, path: string | null | undefined) =>
+  path ? `${base}/storage/v1/object/public/candidate-photos/${path.split("/").map(encodeURIComponent).join("/")}` : "";

@@ -7,6 +7,9 @@ import { review } from "./actions";
 import { checkPhoto } from "./check";
 import { aiReady } from "@/lib/ai";
 import { registerIssue } from "@/lib/candidates";
+import { getSettings } from "@/lib/settings";
+import Link from "next/link";
+import UnitQueue from "./UnitQueue";
 
 const MESSAGES: Record<string, string> = {
   approved: "Approved.",
@@ -28,11 +31,14 @@ type Row = {
 const n = (v: number) => v.toLocaleString("en-NG");
 const time = (v: string) => new Date(v).toLocaleString("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" });
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ msg?: string; lga?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ msg?: string; lga?: string; kind?: string }> }) {
   const me = await requireRole("supervisor", "admin");
-  const { msg, lga = "" } = await searchParams;
+  const { msg, lga = "", kind } = await searchParams;
   const area = Object.hasOwn(WARDS, lga) ? lga : "";
   const db = await userClient();
+  const rules = await getSettings(db);
+  // Polling unit results by default when the desk works by polling unit.
+  const units = kind === "units" || (kind !== "lga" && rules.reporting_level === "unit");
   const ai = await aiReady();
 
   const list = (status: "pending" | "approved") => {
@@ -101,13 +107,23 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
     <Shell me={me} title="Approvals">
       <Refresh />
       {msg && MESSAGES[msg] && <p role="status" className={["approved", "returned", "checked"].includes(msg) ? "ok" : "bad"}>{MESSAGES[msg]}</p>}
+      {rules.reporting_level === "both" || kind === "units" || units ? (
+        <nav className="tabs" aria-label="Kind">
+          <Link href={`/supervisor?kind=lga${area ? `&lga=${encodeURIComponent(area)}` : ""}`} aria-current={!units ? "page" : undefined}>LGA totals</Link>
+          <Link href={`/supervisor?kind=units${area ? `&lga=${encodeURIComponent(area)}` : ""}`} aria-current={units ? "page" : undefined}>Polling units</Link>
+        </nav>
+      ) : null}
       <form className="row">
+        <input type="hidden" name="kind" value={units ? "units" : "lga"} />
         <select name="lga" defaultValue={area} key={area} aria-label="Local government">
           <option value="">All local governments</option>
           {Object.keys(WARDS).map((l) => <option key={l}>{l}</option>)}
         </select>
         <button>Show</button>
       </form>
+      {units ? await UnitQueue({ meId: me.id, area, unitRegister: new Map(
+        ((await db.from("unit_info").select("lga, ward, unit, registered").not("registered", "is", null).limit(5000)).data ?? [])
+          .map((u) => [`${u.lga}|${u.ward}|${u.unit}`, u.registered as number])) }) : <>
       {(pending.error || approved.error) && <p className="bad">Could not load entries. Reload the page.</p>}
       <h2 style={{ marginTop: 8 }}>Waiting ({pending.count ?? 0})</h2>
       <div className="cards">{(pending.data as Row[] | null)?.map(card)}</div>
@@ -115,6 +131,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       <h2 style={{ marginTop: 20 }}>Recently approved</h2>
       <div className="cards">{(approved.data as Row[] | null)?.map(card)}</div>
       {!approved.error && !approved.data?.length && <p className="mut">None yet.</p>}
+      </>}
     </Shell>
   );
 }

@@ -1,6 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import { adminClient, userClient } from "@/lib/supabase";
 import { ROLES } from "@/lib/roles";
+import AssignPicker from "./AssignPicker";
 import Shell from "../Shell";
 import AdminTabs from "./AdminTabs";
 import { createUser, resetPassword, updateUser } from "./actions";
@@ -22,6 +23,7 @@ const when = (v: string) => new Date(v).toLocaleString("en-NG", { timeZone: "Afr
 type User = {
   id: string; full_name: string; first_name: string; surname: string; phone: string; assignment: string;
   role: string; active: boolean; must_change_password: boolean; reset_requested_at: string | null;
+  assigned_lga?: string; assigned_ward?: number | null; assigned_unit?: number | null;
 };
 
 export default async function Admin({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
@@ -29,7 +31,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
   const { msg } = await searchParams;
   const db = await userClient();
   const [{ data }, auth] = await Promise.all([
-    db.from("profiles").select("id, full_name, first_name, surname, phone, assignment, role, active, must_change_password, reset_requested_at").order("created_at"),
+    db.from("profiles").select("*").order("created_at"),
     adminClient().auth.admin.listUsers({ perPage: 1000 }),
   ]);
   const users = (data ?? []) as User[];
@@ -73,8 +75,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
           <label>Phone number<input name="phone" type="tel" required placeholder="08031234567" autoComplete="off" /></label>
           <label>Email<input name="email" type="email" required autoComplete="off" /></label>
           <label>Role<select name="role" defaultValue="agent">{roleOptions}</select></label>
-          <label>Desk or LGA (optional)<input name="assignment" maxLength={80} placeholder="e.g. Kogi East desk" /></label>
+          <label>Desk or note (optional)<input name="assignment" maxLength={80} placeholder="e.g. Kogi East desk" /></label>
         </div>
+        <AssignPicker />
         <p className="mut">First password: @FirstName!Surname, e.g. @Abayomi!Dele.</p>
         <button className="pri">Create user</button>
       </form>
@@ -94,10 +97,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
               <label>First name<input name="first" defaultValue={u.first_name} required maxLength={60} /></label>
               <label>Surname<input name="surname" defaultValue={u.surname} required maxLength={60} /></label>
               <label>Phone<input name="phone" type="tel" defaultValue={u.phone} required /></label>
-              <label>Desk or LGA<input name="assignment" defaultValue={u.assignment} maxLength={80} /></label>
+              <label>Desk or note<input name="assignment" defaultValue={u.assignment} maxLength={80} /></label>
               <label>Role<select name="role" defaultValue={u.role} disabled={u.id === me.id}>{roleOptions}</select></label>
               <label>Access<select name="active" defaultValue={u.active ? "yes" : "no"} disabled={u.id === me.id}><option value="yes">Active</option><option value="no">Disabled</option></select></label>
             </div>
+            {u.role === "field" && <AssignPicker lga={u.assigned_lga} ward={u.assigned_ward} unit={u.assigned_unit} />}
             {u.id === me.id && <><input type="hidden" name="role" value={u.role} /><input type="hidden" name="active" value="yes" /></>}
             <div className="row">
               <button>Save</button>

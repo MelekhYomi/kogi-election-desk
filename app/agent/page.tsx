@@ -4,17 +4,20 @@ import { ELECTIONS, type Election } from "@/lib/kogi";
 import Shell from "../Shell";
 import EntryForm from "./EntryForm";
 import { aiReady } from "@/lib/ai";
+import { getSettings } from "@/lib/settings";
+import Link from "next/link";
 
 type Row = { id: number; election: Election; lga: string; status: string; return_reason: string | null; sheet_path: string | null };
 
 export default async function Page() {
   const me = await requireRole("agent", "admin");
   const db = await userClient();
-  const [parties, reports, reg] = await Promise.all([
+  const [parties, reports, reg, rules] = await Promise.all([
     db.from("parties").select("code").eq("active", true).order("code"),
     db.from("reports").select("id, election, lga, status, return_reason, sheet_path")
       .eq("entered_by", me.id).order("id", { ascending: false }).limit(30),
     db.from("lga_register").select("lga, registered"),
+    getSettings(db),
   ]);
   const register = Object.fromEntries((reg.data ?? []).map((x) => [x.lga as string, x.registered as number]));
   const codes = (parties.data ?? []).map((p) => p.code as string);
@@ -24,7 +27,8 @@ export default async function Page() {
     <Shell me={me} title="Enter results">
       <div className="split">
       <div>
-      {codes.length === 0
+      {rules.reporting_level === "unit" ? <div className="card">LGA totals are switched off: results come in by polling unit. <Link href="/field">Enter a polling unit result</Link>.</div>
+        : codes.length === 0
         ? <div className="card">{parties.error ? "Could not load the party list. Reload the page." : "No parties yet. Ask your admin to add them."}</div>
         : <EntryForm userId={me.id} parties={codes} ai={await aiReady()} register={register} />}
       </div>

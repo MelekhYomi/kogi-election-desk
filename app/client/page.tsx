@@ -8,7 +8,11 @@ import Refresh from "../Refresh";
 import Present from "./Present";
 import { aiReady } from "@/lib/ai";
 import { refreshBriefing } from "./brief";
-import { candidateBook, registerIssue, seatOf, type CandidateRow } from "@/lib/candidates";
+import { candidateBook, registerIssue, seatOf, photoUrl, type CandidateRow } from "@/lib/candidates";
+import { approvedResults } from "@/lib/results";
+import { getSettings } from "@/lib/settings";
+import { TOTAL_UNITS, unitsInLga } from "@/lib/units";
+import { SUPABASE_URL } from "@/lib/env";
 
 const n = (v: number) => v.toLocaleString("en-NG");
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "–");
@@ -27,16 +31,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const seat = Object.hasOwn(seats, area) ? area : "";
 
   const db = await userClient();
-  const [reports, partyList, briefing, cands, reg] = await Promise.all([
-    db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
+  const rules = await getSettings(db);
+  const [results, partyList, briefing, cands, reg] = await Promise.all([
+    approvedResults(db, election, rules.reporting_level),
     db.from("parties").select("code, name").eq("active", true).order("code"),
     db.from("briefings").select("body, written_at").eq("election", election).maybeSingle(),
-    db.from("candidates").select("election, contest, party, name").eq("election", election),
+    db.from("candidates").select("*").eq("election", election),
     db.from("lga_register").select("lga, registered"),
   ]);
-  const book = candidateBook((cands.data ?? []) as CandidateRow[]);
+  const book = candidateBook(rules.show_candidates ? (cands.data ?? []) as CandidateRow[] : []);
+  const photos = new Map(rules.show_candidates && rules.show_candidate_photos
+    ? (cands.data ?? []).filter((c) => c.photo_path).map((c) => [`${c.contest}|${c.party}`, photoUrl(SUPABASE_URL, c.photo_path)]) : []);
+  const byUnits = rules.reporting_level !== "lga";
+  const unitsIn = Object.values(results.units).reduce((a, b) => a + b, 0);
   const register = Object.fromEntries((reg.data ?? []).map((r) => [r.lga as string, r.registered as number]));
-  const rows = (reports.data ?? []) as Approved[];
+  const rows: Approved[] = results.rows;
   const parties = (partyList.data ?? []).map((p) => p.code as string);
   const names = Object.fromEntries((partyList.data ?? []).map((p) => [p.code, p.name || p.code]));
   const color = (p: string) => { const i = parties.indexOf(p); return i >= 0 && i < 8 ? `var(--series-${i + 1})` : "var(--series-other)"; };
@@ -69,7 +78,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const ai = await aiReady();
 
   return (
-    <Shell me={me} title="Results report" actions={<span className="row"><span className="mut">Updated {updated} · refreshes every 30 s</span><a className="btn" href={`/export/results?e=${election}`} download>Download CSV</a><Present /></span>}>
+    <Shell me={me} title="Results report" actions={<span className="row"><span className="mut">Updated {updated} · refreshes every 30 s</span>{rules.reporting_level !== "unit" && <a className="btn" href={`/export/results?e=${election}`} download>Download CSV</a>}{byUnits && <a className="btn" href={`/export/units?e=${election}`} download>Polling units (CSV)</a>}<Present /></span>}>
       <Refresh />
       <div className="report">
         <div className="slicers">
@@ -85,10 +94,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
             </select>
             <button>Apply</button>
           </form>
-          <span className="mut">Unofficial · approved field reports only · only INEC declares results</span>
+          <span className="mut">Unofficial · approved {rules.reporting_level === "unit" ? "polling unit results" : rules.reporting_level === "both" ? "LGA totals and polling unit results" : "field reports"} only · only INEC declares results</span>
         </div>
 
-        {reports.error || partyList.error ? <p className="bad card">Could not load the results. Reload the page.</p> : (
+        {results.error || partyList.error ? <p className="bad card">Could not load the results. Reload the page.</p> : (
           <>
             <div className="kpis">
               <div className="kpi"><div className="label">LGAs reported</div><div className="value">{t.lgasIn}/{t.lgasAll}</div>
@@ -101,6 +110,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
               <div className="kpi"><div className="label">Leading</div>
                 <div className="value" style={{ display: "flex", alignItems: "center" }}>{leads ? <><span className="sw" style={{ background: color(first[0]), width: 14, height: 14 }} />{first[0]}</> : "–"}</div>
                 <div className="sub">{leads ? `${who(first[0]) ? `${who(first[0])}, ` : ""}by ${n(first[1] - (second?.[1] ?? 0))} votes` : t.lgasIn ? "level" : "no approved reports yet"}</div></div>
+              )}
+              {byUnits && (
+                <div className="kpi"><div className="label">Polling units in</div><div className="value">{n(unitsIn)}</div>
+                  <div className="bar" aria-hidden="true"><i style={{ width: `${(unitsIn / TOTAL_UNITS) * 100}%` }} /></div>
+                  <div className="sub">of {n(TOTAL_UNITS)} ({pct(unitsIn, TOTAL_UNITS)})</div></div>
               )}
               <div className="kpi"><div className="label">Valid votes</div><div className="value">{n(t.valid)}</div><div className="sub">in reported LGAs</div></div>
               <div className="kpi"><div className="label">Turnout</div><div className="value">{pct(t.accredited, t.registered)}</div><div className="sub">{n(t.accredited)} of {n(t.registered)} registered</div></div>
@@ -116,7 +130,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                   const share = t.valid ? (v / t.valid) * 100 : 0;
                   return (
                     <div key={p} className={named ? "hbar named" : "hbar"} data-tip={`${who(p) ? `${who(p)}\n` : ""}${names[p] ?? p}\n${n(v)} votes · ${share.toFixed(1)}%`}>
-                      <b><span className="sw" style={{ background: color(p) }} />{p}{named && <span className="who">{who(p) || "No name on file"}</span>}</b>
+                      <b>{photos.get(`${race}|${p}`) ? <img className="face" src={photos.get(`${race}|${p}`)} alt="" width={22} height={22} /> : <span className="sw" style={{ background: color(p) }} />}{p}{named && <span className="who">{who(p) || "No name on file"}</span>}</b>
                       <div className="track"><div className="fill" style={{ width: `${share}%`, background: color(p) }} /></div>
                       <span className="val">{n(v)} · {share.toFixed(1)}%</span>
                     </div>
@@ -177,6 +191,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                           <Link key={l} href={href(l)} className="tile" data-tip={tip}
                             style={x.lgasIn && !level ? { borderColor: color(a[0]), boxShadow: `inset 0 -5px 0 ${color(a[0])}` } : undefined}>
                             <b>{l}</b>
+                            {results.fromUnits.has(l) && <span className="mut">{results.units[l] ?? 0}/{unitsInLga(l)} units</span>}
                             {level ? <span className="lead">Level: {a[0]} and {b[0]}</span>
                               : x.lgasIn ? <span className="lead"><span className="sw" style={{ background: color(a[0]) }} />{a[0]} +{n(a[1] - (b?.[1] ?? 0))}</span>
                               : <span className="mut">Not in</span>}
@@ -211,7 +226,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                       return (
                         <tr key={l}>
                           <th scope="row"><Link href={href(l)}>{l}</Link></th>
-                          <td className={x.lgasIn ? "ok" : "mut"}>{x.lgasIn ? "Reported" : "Waiting"}</td>
+                          <td className={x.lgasIn ? (results.fromUnits.has(l) && (results.units[l] ?? 0) < unitsInLga(l) ? "mut" : "ok") : "mut"}>
+                            {!x.lgasIn ? "Waiting" : results.fromUnits.has(l) ? `${results.units[l] ?? 0}/${unitsInLga(l)} units` : "Reported"}
+                          </td>
                           <td>{level ? "Level" : x.lgasIn ? <><span className="sw" style={{ background: color(a[0]) }} />{a[0]}</> : "–"}</td>
                           <td className="n">{x.lgasIn ? n(a[1] - (b?.[1] ?? 0)) : "–"}</td>
                           <td className="n">{row ? pct(row.accredited, row.registered) : "–"}</td>

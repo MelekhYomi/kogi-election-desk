@@ -4,13 +4,20 @@ import { userClient } from "@/lib/supabase";
 import { contests, ELECTIONS, type Election } from "@/lib/kogi";
 import Shell from "../../Shell";
 import AdminTabs from "../AdminTabs";
-import { importCandidates, saveCandidates } from "../actions";
+import { importCandidates, saveCandidatePhoto, saveCandidates } from "../actions";
+import { photoUrl } from "@/lib/candidates";
+import { getSettings } from "@/lib/settings";
+import { SUPABASE_URL } from "@/lib/env";
 
 const MESSAGES: Record<string, [string, boolean]> = {
   saved: ["Candidates saved.", true],
   imported: ["List imported. Names were added or updated; nothing was removed.", true],
   badimport: ["Put one candidate per line: a party code from the party list, a comma, then the name (up to 50 lines).", false],
   invalid: ["Choose an election and a race.", false],
+  photo: ["Photo saved.", true],
+  photoremoved: ["Photo removed.", true],
+  badphoto: ["Choose a JPEG, PNG or WebP photo up to 2 MB.", false],
+  noname: ["Save the candidate's name first, then add the photo.", false],
   failed: ["That did not work. Run 009_candidates_register.sql if you have not, then try again.", false],
 };
 
@@ -22,10 +29,12 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
   const races = Object.keys(contests(election));
   const contest = races.includes(query.c ?? "") ? query.c! : races[0];
   const db = await userClient();
-  const [parties, all] = await Promise.all([
+  const [parties, all, rules] = await Promise.all([
     db.from("parties").select("code, name").eq("active", true).order("code"),
-    db.from("candidates").select("contest, party, name").eq("election", election),
+    db.from("candidates").select("*").eq("election", election),
+    getSettings(db),
   ]);
+  const photos = new Map((all.data ?? []).filter((r) => r.contest === contest).map((r) => [r.party, photoUrl(SUPABASE_URL, r.photo_path)]));
   const here = new Map((all.data ?? []).filter((r) => r.contest === contest).map((r) => [r.party, r.name]));
   const done = (c: string) => (all.data ?? []).filter((r) => r.contest === c).length;
   const shown = parties.data?.length ?? 0;
@@ -37,6 +46,8 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
       <div className="card mut">
         Each Senate district and House of Reps constituency is its own race with its own candidates. Names appear beside
         party colours on the results report and in briefings. Votes are still entered by party.
+        {!rules.show_candidates && <> <b>Names are switched off</b> under Settings, Reporting rules, so nobody else sees them yet.</>}
+        {rules.show_candidates && !rules.show_candidate_photos && <> Photos are switched off under Settings, Reporting rules.</>}
       </div>
       {(parties.error || all.error) && <p className="bad">Could not load candidates. Run 009_candidates_register.sql if you have not.</p>}
       <nav className="tabs" aria-label="Election">
@@ -58,6 +69,23 @@ export default async function Candidates({ searchParams }: { searchParams: Promi
             </div>
             <button className="pri">Save candidates</button>
           </form>
+          <div className="card">
+            <h2>Photos for this race</h2>
+            <p className="mut">A clear head-and-shoulders photo, JPEG, PNG or WebP, up to 2 MB. Save the name first.</p>
+            {parties.data?.filter((p) => here.has(p.code)).map((p) => (
+              <form key={p.code} action={saveCandidatePhoto} className="row photo-row">
+                <input type="hidden" name="e" value={election} />
+                <input type="hidden" name="c" value={contest} />
+                <input type="hidden" name="party" value={p.code} />
+                {photos.get(p.code) ? <img className="face" src={photos.get(p.code)} alt={`${here.get(p.code)}`} width={44} height={44} /> : <span className="face blank" aria-hidden="true" />}
+                <span><b>{p.code}</b> {here.get(p.code)}</span>
+                <input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-label={`Photo of ${here.get(p.code)}`} />
+                <button>Upload</button>
+                {photos.get(p.code) && <button name="remove" value="yes">Remove</button>}
+              </form>
+            ))}
+            {!here.size && <p className="mut">No names saved for this race yet.</p>}
+          </div>
           <form action={importCandidates} className="card">
             <h2>Paste a list for this race</h2>
             <p className="mut">One per line: party code, a comma, then the name. You can paste from a spreadsheet.</p>

@@ -4,12 +4,14 @@ import { userClient } from "@/lib/supabase";
 import { compare, type FieldRow, type IrevWard } from "@/lib/compare";
 import { ELECTIONS, WARDS, wardLabel, type Election } from "@/lib/kogi";
 import { registerIssue } from "@/lib/candidates";
+import { unitCode, unitName } from "@/lib/units";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
 
 type Kind = "entry" | "approved" | "returned" | "irev";
 type Item = { at: string; kind: Kind; title: string; detail: string; href: string };
 
+const GPS_FLAG: Record<string, string> = { far: "far from the unit", outside: "outside Kogi", none: "no location" };
 const KINDS: Record<string, [label: string, kinds: Kind[]]> = {
   all: ["Everything", ["entry", "approved", "returned", "irev"]],
   entries: ["New entries", ["entry"]],
@@ -38,6 +40,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
     db.from("lga_register").select("lga, registered"),
     db.from("reports").select("id, election, lga, registered, accredited").eq("status", "pending"),
   ]);
+  // Polling unit results (none until 011_unit_reports.sql has run; errors are ignored).
+  const [units, unitDecisions, unitWaiting, unitFlags] = await Promise.all([
+    db.from("unit_reports").select("id, election, lga, ward, unit, gps_check, gps_distance_m, entered_by, entered_at").order("entered_at", { ascending: false }).limit(60),
+    db.from("unit_report_events").select("at, action, reason, by_user, unit_reports(election, lga, ward, unit)").order("at", { ascending: false }).limit(60),
+    db.from("unit_reports").select("id", { count: "exact", head: true }).eq("status", "pending"),
+    db.from("unit_reports").select("id, election, lga, ward, unit, gps_check, gps_distance_m").eq("status", "pending").in("gps_check", ["far", "outside", "none"]).limit(30),
+  ]);
+  const unitTitle = (u: { election: string; lga: string; ward: number; unit: number }) =>
+    `${ELECTIONS[u.election as Election]} · ${unitCode(u.lga, u.ward, u.unit)} ${unitName(u.lga, u.ward, u.unit)}`;
   const name = (id: string) => (people.data ?? []).find((p) => p.id === id)?.full_name || "someone";
 
   // Needs attention: IReV mismatches, and waiting entries that do not match the register.
@@ -59,6 +70,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
       return {
         at: d.at, kind: d.action === "approved" ? "approved" : "returned", title: r ? `${ELECTIONS[r.election]} · ${r.lga}` : "Report",
         detail: `By ${name(d.by_user)}${d.reason ? `: "${d.reason}"` : ""}`, href: `/supervisor${r ? `?lga=${encodeURIComponent(r.lga)}` : ""}`,
+      };
+    }),
+    ...(units.data ?? []).map((u): Item => ({
+      at: u.entered_at, kind: "entry", title: unitTitle(u),
+      detail: `Polling unit result from ${name(u.entered_by)}${GPS_FLAG[u.gps_check] ? `, ${GPS_FLAG[u.gps_check]}` : ""}`,
+      href: `/supervisor?kind=units&lga=${encodeURIComponent(u.lga)}`,
+    })),
+    ...(unitDecisions.data ?? []).map((d): Item => {
+      const u = (Array.isArray(d.unit_reports) ? d.unit_reports[0] : d.unit_reports) as { election: string; lga: string; ward: number; unit: number } | null;
+      return {
+        at: d.at, kind: d.action === "approved" ? "approved" : "returned", title: u ? unitTitle(u) : "Polling unit",
+        detail: `By ${name(d.by_user)}${d.reason ? `: "${d.reason}"` : ""}`, href: `/supervisor?kind=units${u ? `&lga=${encodeURIComponent(u.lga)}` : ""}`,
       };
     }),
     ...(sheets.data ?? []).map((s): Item => ({
@@ -95,7 +118,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
 
         <section className="card" style={{ margin: 0 }} aria-labelledby="attention">
           <h2 id="attention">Needs attention</h2>
-          <p><Link href="/supervisor"><b>{waiting.data?.length ?? 0}</b> {waiting.data?.length === 1 ? "entry is" : "entries are"} waiting for approval</Link></p>
+          <p><Link href="/supervisor"><b>{waiting.data?.length ?? 0}</b> LGA {waiting.data?.length === 1 ? "total is" : "totals are"} waiting for approval</Link></p>
+          {!unitWaiting.error && <p><Link href="/supervisor?kind=units"><b>{unitWaiting.count ?? 0}</b> polling unit {unitWaiting.count === 1 ? "result is" : "results are"} waiting</Link></p>}
+          {(unitFlags.data ?? []).length > 0 && <>
+            <h3>Polling unit results with a location warning</h3>
+            <ul>{(unitFlags.data ?? []).map((u) => (
+              <li key={u.id}><Link href={`/supervisor?kind=units&lga=${encodeURIComponent(u.lga)}`}>{unitTitle(u)}</Link>{" "}
+                <span className="bad">{GPS_FLAG[u.gps_check]}{u.gps_distance_m != null ? ` (${u.gps_distance_m.toLocaleString("en-NG")} m)` : ""}</span></li>
+            ))}</ul>
+          </>}
           <h3>Field figures that differ from IReV</h3>
           {mismatches.length ? (
             <ul>{mismatches.map(({ e, l }) => (

@@ -5,7 +5,9 @@ import { SENATE_DISTRICTS } from "@/lib/kogi";
 import { KOGI_WARDS } from "@/lib/wards";
 import Shell from "../../Shell";
 import AdminTabs from "../AdminTabs";
-import { saveAi, savePriority, saveRegister, testAi } from "../actions";
+import { importUnits, saveAi, savePriority, saveRegister, saveRules, testAi } from "../actions";
+import { getSettings, GPS_MODES, LEVELS } from "@/lib/settings";
+import { TOTAL_UNITS } from "@/lib/units";
 
 const MESSAGES: Record<string, [string, boolean]> = {
   priority: ["Priority LGAs saved.", true],
@@ -15,7 +17,11 @@ const MESSAGES: Record<string, [string, boolean]> = {
   "testbad-gemini": ["Gemini did not answer. Check the key, the model name and your Google AI Studio limits.", false],
   "testbad-anthropic": ["Claude did not answer. Check the key, the model name and your Claude Console credit.", false],
   nokey: ["Save a key for that provider first.", false],
-  invalid: ["Choose Gemini or Claude.", false],
+  invalid: ["Choose one of the options shown.", false],
+  rules: ["Reporting rules saved.", true],
+  badradius: ["The distance must be between 50 and 50,000 metres.", false],
+  units: ["Polling unit file imported.", true],
+  badunits: ["No usable rows. The file needs a polling unit code column (e.g. 22/01/01/001) and latitude, longitude or registered voters.", false],
   register: ["Registered voters saved.", true],
   badregister: ["Each figure must be a whole number of voters, up to 5,000,000.", false],
   nosource: ["Say where the figures come from, for example \"INEC register, 2026\".", false],
@@ -29,12 +35,16 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const me = await requireRole("admin");
   const { msg } = await searchParams;
   const db = await userClient();
-  const [priority, saved, active, register] = await Promise.all([
+  const [priority, saved, active, register, rules, unitInfo] = await Promise.all([
     db.from("priority_lgas").select("lga"),
     adminClient().from("ai_settings").select("*").maybeSingle().then((r) => r.data as Record<string, string> | null, () => null),
     aiConfig(),
     db.from("lga_register").select("lga, registered, source"),
+    getSettings(db),
+    db.from("unit_info").select("lat, registered", { count: "exact", head: false }).limit(5000),
   ]);
+  const withGps = (unitInfo.data ?? []).filter((u) => u.lat != null).length;
+  const withReg = (unitInfo.data ?? []).filter((u) => u.registered != null).length;
   const official = new Map((register.data ?? []).map((r) => [r.lga as string, r.registered as number]));
   const source = (register.data?.[0]?.source as string) ?? "";
   const total = [...official.values()].reduce((a, b) => a + b, 0);
@@ -45,6 +55,38 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   return (
     <Shell me={me} title="Settings">
       <AdminTabs here="/settings" msg={msg} messages={MESSAGES} />
+
+      <form action={saveRules} className="card">
+        <h2>Reporting rules</h2>
+        <p className="mut">These switches take effect at once for every user. Settle them before counting starts.</p>
+        <div className="fields">
+          <label>Who reports what
+            <select name="reporting_level" defaultValue={rules.reporting_level}>
+              {Object.entries(LEVELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <label>Field agent location (GPS)
+            <select name="gps_mode" defaultValue={rules.gps_mode}>
+              {Object.entries(GPS_MODES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </label>
+          <label>Flag a report sent from further than (metres)
+            <input name="gps_radius_m" type="number" min={50} max={50000} step={50} defaultValue={rules.gps_radius_m} />
+          </label>
+        </div>
+        <div className="checks">
+          <label><input type="checkbox" name="photo_required" value="yes" defaultChecked={rules.photo_required} /> Result-sheet photo required on every polling unit report</label>
+          <label><input type="checkbox" name="show_candidates" value="yes" defaultChecked={rules.show_candidates} /> Show candidate names on forms and results</label>
+          <label><input type="checkbox" name="show_candidate_photos" value="yes" defaultChecked={rules.show_candidate_photos} /> Show candidate photos</label>
+        </div>
+        <p className="mut">
+          Polling units: field agents sign in on their phones and send each unit&apos;s result, with a photo and their location.
+          LGA totals: server room agents type totals that field agents send by phone or chat. Both: either way; an approved LGA total
+          takes the place of that LGA&apos;s polling units on the results report. The location check uses each unit&apos;s GPS point
+          from the file below; without one, the app can only check the report came from inside Kogi.
+        </p>
+        <button className="pri">Save reporting rules</button>
+      </form>
 
       <div className="halves">
       <form action={savePriority} className="card">
@@ -128,6 +170,18 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         ))}
         <label>Source<input name="source" defaultValue={source} maxLength={200} placeholder="e.g. INEC register of voters, 2026" /></label>
         <button className="pri">Save registered voters</button>
+      </form>
+
+      <form action={importUnits} className="card">
+        <h2>Polling unit GPS points and registered voters</h2>
+        <p className="mut">
+          Upload INEC&apos;s polling unit workbook saved as CSV. It needs a column with each unit&apos;s code (e.g. 22/01/01/001),
+          and any of: latitude, longitude, registered voters. Units are matched by code; other columns are ignored.
+        </p>
+        <p>{unitInfo.error ? <span className="bad">Run 011_unit_reports.sql first.</span>
+          : <>{withGps.toLocaleString("en-NG")} of {TOTAL_UNITS.toLocaleString("en-NG")} units have a GPS point; {withReg.toLocaleString("en-NG")} have registered voters.</>}</p>
+        <input type="file" name="file" accept=".csv,text/csv" required aria-label="Polling unit CSV file" />
+        <p><button className="pri">Import</button></p>
       </form>
     </Shell>
   );

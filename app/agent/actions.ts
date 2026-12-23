@@ -35,7 +35,7 @@ export async function submitReport(r: ReportInput): Promise<{ error?: string }> 
 
 /** Reads the field agent's message and attachment to pre-fill the form. A person checks before sending. */
 export async function readMessage(input: { message: string; path: string | null }): Promise<{ sheet?: Sheet; error?: string }> {
-  const me = await requireRole("agent", "admin");
+  const me = await requireRole("agent", "admin", "field");
   if (!(await aiReady())) return { error: "AI reading is not set up yet." };
   const db = await userClient();
   const sources: Source[] = [];

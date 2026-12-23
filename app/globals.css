@@ -89,3 +89,9 @@ main.solo{max-width:440px;margin:8vh auto;padding:16px}
 .present .side{display:none}.present .content{padding:20px 28px}
 .feed{list-style:none;margin:12px 0;padding:0}.feed li{display:grid;grid-template-columns:110px 110px minmax(0,1fr);gap:10px;align-items:start;padding:9px 0;border-top:1px solid var(--line)}
 .tag{display:inline-block;font-size:12px;font-weight:600;border:1px solid currentColor;border-radius:999px;padding:1px 9px;text-align:center;width:fit-content}
+.checks label{display:flex;gap:8px;align-items:center;margin:8px 0}.checks input{width:auto;margin:0}
+.assign{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:0 12px}.assign legend{padding:0 4px}
+.unitform h3{margin:16px 0 4px}.gps{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}.who-label{display:flex;gap:8px;align-items:center}.who-label img{border-radius:50%;object-fit:cover}
+@media(max-width:700px){.content{padding:12px}.unitform .fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.unitform .fields .wide{grid-column:1/-1}.unitform button.pri{width:100%;min-height:48px}}
+.face{border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:6px;border:2px solid var(--line)}
+.photo-row{align-items:center;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);padding:8px 0}.photo-row input[type=file]{width:auto;flex:1;min-width:160px}.face.blank{display:inline-block;width:44px;height:44px;background:var(--line)}

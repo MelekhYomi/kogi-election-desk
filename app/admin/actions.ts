@@ -6,11 +6,25 @@ import { isRole } from "@/lib/roles";
 import { cleanPhone, defaultPassword, phoneOk } from "@/lib/accounts";
 import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
 import { DEFAULT_MODEL, testConnection, type Provider } from "@/lib/ai";
+import { parseCode, unitExists, UNIT_NAMES } from "@/lib/units";
+import type { GpsMode, Level } from "@/lib/settings";
 
 const go = (page: string, msg: string): never => redirect(`/admin${page}?msg=${msg}`);
 const back = (msg: string): never => go("", msg);
 
 const text = (v: unknown, max = 60) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+
+/** A field agent's LGA, ward and unit from the form; anything not in INEC's list is dropped. */
+function fieldPlace(form: FormData, role: unknown) {
+  if (role !== "field") return { assigned_lga: "", assigned_ward: null, assigned_unit: null };
+  const lga = String(form.get("assigned_lga") ?? "");
+  if (!Object.hasOwn(UNIT_NAMES, lga)) return { assigned_lga: "", assigned_ward: null, assigned_unit: null };
+  const ward = Number(form.get("assigned_ward")) || null;
+  const okWard = ward && Object.hasOwn(UNIT_NAMES[lga], String(ward)) ? ward : null;
+  const unit = Number(form.get("assigned_unit")) || null;
+  const okUnit = okWard && unit && unitExists(lga, okWard, unit) ? unit : null;
+  return { assigned_lga: lga, assigned_ward: okWard, assigned_unit: okUnit };
+}
 
 /** Creates an account with the default password @FirstName!Surname. The user must change it at first sign-in. */
 export async function createUser(form: FormData) {
@@ -31,6 +45,7 @@ export async function createUser(form: FormData) {
   if (error || !data.user) back("failed");
   const saved = await db.from("profiles").update({
     full_name: name, first_name: first, surname, phone, assignment, role, active: true, must_change_password: true,
+    ...(role === "field" ? fieldPlace(form, role) : {}),
   }).eq("id", data.user!.id);
   back(saved.error ? "failed" : "created");
 }
@@ -52,6 +67,7 @@ export async function updateUser(form: FormData) {
   } else {
     row.role = role;
     row.active = form.get("active") === "yes";
+    if (role === "field" || form.has("assigned_lga")) Object.assign(row, fieldPlace(form, role));
   }
   const { error } = await adminClient().from("profiles").update(row).eq("id", id);
   back(error ? "failed" : "saved");
@@ -116,6 +132,23 @@ export async function importParties(form: FormData) {
 /* Settings */
 
 const settings = (msg: string): never => go("/settings", msg);
+
+/** The admin's switches: reporting level, GPS, photos and candidate display. */
+export async function saveRules(form: FormData) {
+  const me = await requireRole("admin");
+  const level = String(form.get("reporting_level")) as Level;
+  const gps = String(form.get("gps_mode")) as GpsMode;
+  const radius = Number(form.get("gps_radius_m"));
+  if (!["lga", "unit", "both"].includes(level) || !["off", "record", "require"].includes(gps)) settings("invalid");
+  if (!Number.isInteger(radius) || radius < 50 || radius > 50000) settings("badradius");
+  const on = (k: string) => form.get(k) === "yes";
+  const { error } = await adminClient().from("app_settings").upsert({
+    id: true, reporting_level: level, gps_mode: gps, gps_radius_m: radius, photo_required: on("photo_required"),
+    show_candidates: on("show_candidates"), show_candidate_photos: on("show_candidate_photos"),
+    updated_by: me.id, updated_at: new Date().toISOString(),
+  });
+  settings(error ? "failed" : "rules");
+}
 
 export async function savePriority(form: FormData) {
   await requireRole("admin");
@@ -225,4 +258,68 @@ export async function saveRegister(form: FormData) {
   const saved = keep.length ? await db.from("lga_register").upsert(keep) : { error: null };
   const removed = drop.length ? await db.from("lga_register").delete().in("lga", drop) : { error: null };
   settings(saved.error || removed.error ? "failed" : "register");
+}
+
+/* Polling unit GPS points and registered voters */
+
+/** Reads a CSV export of INEC's polling unit workbook and stores GPS points and registered voters by unit code. */
+export async function importUnits(form: FormData) {
+  await requireRole("admin");
+  const file = form.get("file");
+  if (!(file instanceof File) || file.size === 0 || file.size > 3_900_000) settings("badunits");
+  const lines = (await (file as File).text()).split(/\r?\n/).filter((l) => l.trim());
+  const split = (l: string) => (l.match(/("([^"]|"")*"|[^,]*)(,|$)/g) ?? []).map((c) => c.replace(/,$/, "").replace(/^"|"$/g, "").replace(/""/g, '"').trim());
+  const head = split(lines[0] ?? "").map((h) => h.toLowerCase());
+  const col = (...names: RegExp[]) => head.findIndex((h) => names.some((n) => n.test(h)));
+  const iCode = col(/^(pu[ _]?)?code$/, /polling.?unit.?code/, /delimitation/, /^full_code$/);
+  const iLat = col(/^lat(itude)?$/), iLng = col(/^(lng|lon|long|longitude)$/), iReg = col(/regist/, /voters/);
+  if (iCode < 0 || (iLat < 0 && iLng < 0 && iReg < 0)) settings("badunits");
+  const num = (v: string | undefined) => (v && v.trim() !== "" && Number.isFinite(Number(v.replace(/,/g, ""))) ? Number(v.replace(/,/g, "")) : null);
+  const rows = new Map<string, { lga: string; ward: number; unit: number; lat: number | null; lng: number | null; registered: number | null }>();
+  for (const line of lines.slice(1)) {
+    const c = split(line);
+    const at = parseCode(c[iCode] ?? "");
+    if (!at) continue;
+    const lat = iLat >= 0 ? num(c[iLat]) : null, lng = iLng >= 0 ? num(c[iLng]) : null, reg = iReg >= 0 ? num(c[iReg]) : null;
+    rows.set(`${at.lga}|${at.ward}|${at.unit}`, {
+      ...at,
+      lat: lat != null && Math.abs(lat) <= 90 ? lat : null,
+      lng: lng != null && Math.abs(lng) <= 180 ? lng : null,
+      registered: reg != null && reg >= 0 && Number.isInteger(reg) ? reg : null,
+    });
+  }
+  if (!rows.size) settings("badunits");
+  const db = adminClient();
+  const all = [...rows.values()];
+  for (let i = 0; i < all.length; i += 500) {
+    const { error } = await db.from("unit_info").upsert(all.slice(i, i + 500));
+    if (error) settings("failed");
+  }
+  settings("units");
+}
+
+/** A candidate's photo, stored in the public candidate-photos bucket. Only names already saved can have a photo. */
+export async function saveCandidatePhoto(form: FormData) {
+  await requireRole("admin");
+  const { election, contest } = race(form);
+  const party = String(form.get("party") ?? "");
+  const db = adminClient();
+  const { data: row } = await db.from("candidates").select("photo_path").eq("election", election).eq("contest", contest).eq("party", party).maybeSingle();
+  if (!row) candidatesPage(election, contest, "noname");
+  const old = row!.photo_path as string | null;
+  if (form.get("remove") === "yes") {
+    if (old) await db.storage.from("candidate-photos").remove([old]);
+    const { error } = await db.from("candidates").update({ photo_path: null }).eq("election", election).eq("contest", contest).eq("party", party);
+    candidatesPage(election, contest, error ? "failed" : "photoremoved");
+  }
+  const file = form.get("photo");
+  const types: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+  if (!(file instanceof File) || !types[file.type] || file.size === 0 || file.size > 2_000_000) candidatesPage(election, contest, "badphoto");
+  const f = file as File;
+  const path = `${election}/${crypto.randomUUID()}.${types[f.type]}`;
+  const up = await db.storage.from("candidate-photos").upload(path, Buffer.from(await f.arrayBuffer()), { contentType: f.type });
+  if (up.error) candidatesPage(election, contest, "failed");
+  const { error } = await db.from("candidates").update({ photo_path: path }).eq("election", election).eq("contest", contest).eq("party", party);
+  if (!error && old) await db.storage.from("candidate-photos").remove([old]);
+  candidatesPage(election, contest, error ? "failed" : "photo");
 }

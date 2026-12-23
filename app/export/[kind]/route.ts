@@ -2,6 +2,8 @@ import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
 import { ELECTIONS, SENATE_DISTRICTS, type Election } from "@/lib/kogi";
 import { candidateBook, seatOf, type CandidateRow } from "@/lib/candidates";
+import { getSettings } from "@/lib/settings";
+import { unitCode, unitName } from "@/lib/units";
 
 type Cell = string | number | null | undefined;
 
@@ -50,7 +52,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
     ]);
     if (reports.error || parties.error) return new Response("Could not load the results.", { status: 500 });
     const codes = parties.data.map((p) => p.code as string);
-    const book = candidateBook((cands.data ?? []) as CandidateRow[]);
+    const book = candidateBook((await getSettings(db)).show_candidates ? (cands.data ?? []) as CandidateRow[] : []);
     const register = Object.fromEntries((reg.data ?? []).map((r) => [r.lga, r.registered]));
     const head = ["Election", "LGA", "Senatorial district", election === "president" ? "Race" : "Seat",
       "Registered (report)", "INEC register", "Accredited", "Rejected", "Valid votes",
@@ -63,6 +65,31 @@ export async function GET(request: Request, { params }: { params: Promise<{ kind
         r.field_agent, r.channel, lagos(r.entered_at), lagos(r.reviewed_at)];
     });
     return file(`kogi-${election}-results-${stamp}.csv`, csv([head, ...rows]));
+  }
+
+  if (kind === "units") {
+    await requireRole("client", "supervisor", "admin");
+    const rules = await getSettings(db);
+    const [units, parties, cands] = await Promise.all([
+      db.from("unit_reports").select("lga, ward, unit, registered, accredited, rejected, votes, gps_check, gps_distance_m, lat, lng, entered_at, reviewed_at")
+        .eq("election", election).eq("status", "approved").order("lga").order("ward").order("unit"),
+      db.from("parties").select("code").eq("active", true).order("code"),
+      db.from("candidates").select("election, contest, party, name").eq("election", election),
+    ]);
+    if (units.error || parties.error) return new Response("Could not load the polling unit results.", { status: 500 });
+    const codes = parties.data.map((p) => p.code as string);
+    const book = candidateBook(rules.show_candidates ? (cands.data ?? []) as CandidateRow[] : []);
+    const head = ["Election", "LGA", "Senatorial district", "Ward", "Polling unit code", "Polling unit", "Registered", "Accredited", "Rejected", "Valid votes",
+      ...codes.flatMap((p) => [`${p} votes`, `${p} candidate`]), "Location check", "Distance (m)", "Latitude", "Longitude", "Entered", "Approved"];
+    const rows = units.data.map((r) => {
+      const votes = r.votes as Record<string, number>;
+      const seat = seatOf(election, r.lga);
+      return [ELECTIONS[election], r.lga, district(r.lga), r.ward, unitCode(r.lga, r.ward, r.unit), unitName(r.lga, r.ward, r.unit),
+        r.registered, r.accredited, r.rejected, Object.values(votes).reduce((a, b) => a + b, 0),
+        ...codes.flatMap((p) => [votes[p] ?? 0, book(election, seat, p)]), r.gps_check, r.gps_distance_m ?? "",
+        r.lat ?? "", r.lng ?? "", lagos(r.entered_at), lagos(r.reviewed_at)];
+    });
+    return file(`kogi-${election}-polling-units-${stamp}.csv`, csv([head, ...rows]));
   }
 
   if (kind === "irev") {

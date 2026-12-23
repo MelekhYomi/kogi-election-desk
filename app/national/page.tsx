@@ -3,6 +3,8 @@ import { requireRole } from "@/lib/auth";
 import { userClient } from "@/lib/supabase";
 import { contests, ELECTIONS, OTHER_STATES, WARDS, type Election } from "@/lib/kogi";
 import { tally, type Approved } from "@/lib/tally";
+import { approvedResults, complete } from "@/lib/results";
+import { getSettings } from "@/lib/settings";
 import { saveSeats } from "./actions";
 import Shell from "../Shell";
 import Refresh from "../Refresh";
@@ -30,10 +32,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ k
   if (q.e === "senate" || q.e === "reps") return <Seats me={me} election={q.e} msg={q.msg} />;
   const useIrev = q.kogi === "irev";
   const db = await userClient();
+  const rules = await getSettings(db);
   const [kogi, states, parties] = await Promise.all([
     useIrev
       ? db.from("irev_wards").select("lga, ward, ward_units, sheets, votes").eq("election", "president")
-      : db.from("reports").select("lga, ward, votes").eq("election", "president").eq("status", "approved"),
+      : approvedResults(db, "president", rules.reporting_level).then((r) => ({ data: r.rows, error: r.error })),
     db.from("state_totals").select("state, votes, source").order("state"),
     db.from("parties").select("code").eq("active", true),
   ]);
@@ -105,19 +108,20 @@ const MESSAGES: Record<string, [string, boolean]> = {
 /** Senate or House of Reps: Kogi's own seats from field reports, plus seats declared nationwide. */
 async function Seats({ me, election, msg }: { me: Awaited<ReturnType<typeof requireRole>>; election: "senate" | "reps"; msg?: string }) {
   const db = await userClient();
-  const [reports, partyList, declared] = await Promise.all([
-    db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
+  const rules = await getSettings(db);
+  const [results, partyList, declared] = await Promise.all([
+    approvedResults(db, election, rules.reporting_level),
     db.from("parties").select("code").eq("active", true).order("code"),
     db.from("seat_totals").select("seats, source, entered_at").eq("election", election).maybeSingle(),
   ]);
   const parties = (partyList.data ?? []).map((p) => p.code as string);
-  const rows = (reports.data ?? []) as Approved[];
-  const seats = Object.entries(contests(election)).map(([name, lgas]) => ({ name, t: tally(rows, lgas, parties) }));
+  const rows: Approved[] = results.rows;
+  const seats = Object.entries(contests(election)).map(([name, lgas]) => ({ name, t: tally(rows, lgas, parties), done: lgas.every((l) => complete(results, l)) }));
   // A seat counts as led only when every LGA in it has reported; otherwise it is still open.
   const leading: Votes = {};
-  for (const { t } of seats) {
+  for (const { t, done } of seats) {
     const [first, second] = t.ranked;
-    if (t.lgasIn === t.lgasAll && first && first[1] > (second?.[1] ?? 0)) leading[first[0]] = (leading[first[0]] ?? 0) + 1;
+    if (done && first && first[1] > (second?.[1] ?? 0)) leading[first[0]] = (leading[first[0]] ?? 0) + 1;
   }
   const national = (declared.data?.seats ?? {}) as Votes;
   const declaredCount = Object.values(national).reduce((a, b) => a + b, 0);
@@ -130,7 +134,7 @@ async function Seats({ me, election, msg }: { me: Awaited<ReturnType<typeof requ
       <ElectionTabs here={election} />
       <p className="mut">Unofficial. Kogi seats come from approved field reports; seats elsewhere are entered from INEC declarations.</p>
       {note && <p role="status" className={note[1] ? "ok" : "bad"}>{note[0]}</p>}
-      {reports.error || partyList.error ? <p className="bad">Could not load the figures. Reload the page.</p> : (
+      {results.error || partyList.error ? <p className="bad">Could not load the figures. Reload the page.</p> : (
         <>
           <div className="grid" style={{ marginTop: 12 }}>
             <div className="card">Kogi seats fully reported<b>{seats.filter((x) => x.t.lgasIn === x.t.lgasAll).length}/{seats.length}</b></div>

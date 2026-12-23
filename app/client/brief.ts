@@ -7,6 +7,8 @@ import { compare, type FieldRow, type IrevWard } from "@/lib/compare";
 import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
 import { tally, type Approved } from "@/lib/tally";
 import { candidateBook, type CandidateRow } from "@/lib/candidates";
+import { approvedResults } from "@/lib/results";
+import { getSettings } from "@/lib/settings";
 
 export async function refreshBriefing(form: FormData) {
   await requireRole("supervisor", "admin");
@@ -15,15 +17,16 @@ export async function refreshBriefing(form: FormData) {
   let msg = "failed";
   try {
     const db = await userClient();
+    const rules = await getSettings(db);
     const [reports, parties, irev, cands] = await Promise.all([
-      db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
+      approvedResults(db, election, rules.reporting_level),
       db.from("parties").select("code").eq("active", true),
       db.from("irev_wards").select("*").eq("election", election),
       db.from("candidates").select("election, contest, party, name").eq("election", election),
     ]);
-    const book = candidateBook((cands.data ?? []) as CandidateRow[]);
+    const book = candidateBook(rules.show_candidates ? (cands.data ?? []) as CandidateRow[] : []);
     if ((await aiReady()) && !reports.error && !parties.error && !irev.error) {
-      const rows = reports.data as Approved[];
+      const rows: Approved[] = reports.rows;
       const codes = parties.data.map((p) => p.code as string);
       // All arithmetic is done here; the AI only puts it into words.
       const facts = Object.entries(contests(election)).map(([name, lgas]) => {

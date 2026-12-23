@@ -1,13 +1,14 @@
 # Kogi Election Desk
 
-Unofficial election results desk (Next.js + Supabase). Invite-only logins with four roles: admin, supervisor, server room agent, client.
+Unofficial election results desk (Next.js + Supabase). Invite-only logins with five roles: admin, supervisor, server room agent, field agent, client.
 
 The earlier sample-data prototype is at `/demo.html`.
 
 ## Setup
 
 1. Create a project at supabase.com.
-2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql`, `005_ai.sql`, `006_lga_and_media.sql`, `007_admin_settings.sql`, `008_accounts.sql` and `009_candidates_register.sql`.
+2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql`, `005_ai.sql`, `006_lga_and_media.sql`, `007_admin_settings.sql`, `008_accounts.sql`, `009_candidates_register.sql` and `010_field_role.sql`.
+   Run `010_field_role.sql` **on its own** (Postgres needs the new role saved before it is used), then `011_unit_reports.sql`.
 3. Authentication settings: turn **off** "Allow new users to sign up".
 4. Authentication > Users > Add user: create your own account (auto-confirm it).
 5. SQL Editor: put your email, name and phone in `supabase/make-first-admin.sql` and run it.
@@ -20,7 +21,12 @@ The earlier sample-data prototype is at `/demo.html`.
      "Forgot password?" on the sign-in page alerts the admins, who call the person and press Reset password.
    - **Parties**: INEC's 22 registered parties are pre-filled. Hide those not on the ballot, edit names, add, import or delete.
    - **Candidates**: type each party's candidate for President, each Senate district and each Reps constituency.
-   - **Settings**: choose priority LGAs for IReV checks, enter INEC's registered voters per LGA, and set the AI provider and key.
+   - **Settings**: set the reporting rules (polling units, LGA totals or both; GPS off, record or require; sheet photo
+     optional or required; candidate names and photos on or off), choose priority LGAs for IReV checks, enter INEC's
+     registered voters per LGA, upload the polling unit GPS points and voters (CSV), and set the AI provider and key.
+   - **Field agents**: give them the Field agent role and assign their LGA, ward or polling unit. They sign in on their
+     phones at /field, take the result-sheet photo, share their location and send the unit's figures. The location is
+     checked in the database against the unit's GPS point and flagged if it is far away or outside Kogi.
 
 ## AI features (optional)
 
