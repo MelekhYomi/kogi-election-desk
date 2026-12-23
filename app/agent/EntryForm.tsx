@@ -8,7 +8,9 @@ import { readMessage, submitReport } from "./actions";
 
 type Note = { ok: boolean; text: string } | null;
 
-export default function EntryForm({ userId, parties, ai }: { userId: string; parties: string[]; ai: boolean }) {
+export default function EntryForm({ userId, parties, ai, register }: {
+  userId: string; parties: string[]; ai: boolean; register: Record<string, number>;
+}) {
   const [election, setElection] = useState("president");
   const [lga, setLga] = useState("Adavi");
   const [busy, setBusy] = useState("");
@@ -72,6 +74,9 @@ export default function EntryForm({ userId, parties, ai }: { userId: string; par
     const total = Object.values(votes).reduce((a, b) => a + b, 0);
     const fail = (text: string) => setNote({ ok: false, text });
     if (accredited > registered) return fail("Accredited voters cannot exceed registered voters.");
+    const official = register[lga];
+    if (official && accredited > official) return fail(`Accredited voters cannot exceed INEC's register for ${lga} (${official.toLocaleString("en-NG")}).`);
+    if (official && registered !== official && !window.confirm(`Registered voters (${registered.toLocaleString("en-NG")}) differ from INEC's register for ${lga} (${official.toLocaleString("en-NG")}). Send anyway? The supervisor will see a warning.`)) return;
     if (total + rejected > accredited) return fail("Party votes plus rejected votes exceed accredited voters.");
 
     setBusy("send");
@@ -124,7 +129,8 @@ export default function EntryForm({ userId, parties, ai }: { userId: string; par
       {aiNote && <p role="status" className={aiNote.ok ? "ok" : "bad"}>{aiNote.text}</p>}
       <h2 style={{ marginTop: 16 }}>LGA totals</h2>
       <div className="fields">
-      {count("registered", "Registered voters")}
+      <label>Registered voters{register[lga] ? <span className="mut"> (INEC register: {register[lga].toLocaleString("en-NG")})</span> : null}
+        <input name="registered" type="number" inputMode="numeric" min={0} max={999999999} step={1} required /></label>
       {count("accredited", "Accredited voters")}
       {parties.map((p) => count(`v-${p}`, `${p} votes`))}
       {count("rejected", "Rejected votes")}

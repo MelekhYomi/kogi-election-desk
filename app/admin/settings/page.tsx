@@ -5,7 +5,7 @@ import { SENATE_DISTRICTS } from "@/lib/kogi";
 import { KOGI_WARDS } from "@/lib/wards";
 import Shell from "../../Shell";
 import AdminTabs from "../AdminTabs";
-import { saveAi, savePriority, testAi } from "../actions";
+import { saveAi, savePriority, saveRegister, testAi } from "../actions";
 
 const MESSAGES: Record<string, [string, boolean]> = {
   priority: ["Priority LGAs saved.", true],
@@ -16,7 +16,10 @@ const MESSAGES: Record<string, [string, boolean]> = {
   "testbad-anthropic": ["Claude did not answer. Check the key, the model name and your Claude Console credit.", false],
   nokey: ["Save a key for that provider first.", false],
   invalid: ["Choose Gemini or Claude.", false],
-  failed: ["That did not work. Run 007_admin_settings.sql if you have not, then try again.", false],
+  register: ["Registered voters saved.", true],
+  badregister: ["Each figure must be a whole number of voters, up to 5,000,000.", false],
+  nosource: ["Say where the figures come from, for example \"INEC register, 2026\".", false],
+  failed: ["That did not work. Run 007_admin_settings.sql and 009_candidates_register.sql if you have not, then try again.", false],
 };
 
 const NAMES: Record<Provider, string> = { gemini: "Google Gemini", anthropic: "Anthropic Claude" };
@@ -26,11 +29,15 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const me = await requireRole("admin");
   const { msg } = await searchParams;
   const db = await userClient();
-  const [priority, saved, active] = await Promise.all([
+  const [priority, saved, active, register] = await Promise.all([
     db.from("priority_lgas").select("lga"),
     adminClient().from("ai_settings").select("*").maybeSingle().then((r) => r.data as Record<string, string> | null, () => null),
     aiConfig(),
+    db.from("lga_register").select("lga, registered, source"),
   ]);
+  const official = new Map((register.data ?? []).map((r) => [r.lga as string, r.registered as number]));
+  const source = (register.data?.[0]?.source as string) ?? "";
+  const total = [...official.values()].reduce((a, b) => a + b, 0);
   const chosen = new Set((priority.data ?? []).map((p) => p.lga as string));
   const units = (lga: string) => KOGI_WARDS[lga].reduce((s, [, n]) => s + n, 0);
   const sheets = [...chosen].reduce((s, l) => s + units(l), 0);
@@ -98,6 +105,30 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <button className="pri">Save AI settings</button>
       </form>
       </div>
+
+      <form action={saveRegister} className="card">
+        <h2>Registered voters by LGA</h2>
+        <p className="mut">
+          Type INEC&apos;s published register for each LGA. Entry forms and approvals then flag any report whose registered
+          figure differs from it, or whose accredited voters go above it. Leave a box blank if you do not have the figure.
+        </p>
+        <p>{official.size ? <>{official.size} of 21 LGAs on file, {total.toLocaleString("en-NG")} voters.</> : <span className="mut">No figures yet.</span>}</p>
+        {register.error && <p className="bad">Could not load the register. Run 009_candidates_register.sql if you have not.</p>}
+        {Object.entries(SENATE_DISTRICTS).map(([district, lgas]) => (
+          <fieldset key={district} style={{ border: 0, padding: 0, margin: "8px 0" }}>
+            <legend className="mut">{district}</legend>
+            <div className="fields">
+              {lgas.map((l) => (
+                <label key={l}>{l}
+                  <input name={`r-${l}`} inputMode="numeric" defaultValue={official.get(l)?.toString() ?? ""} placeholder="Registered voters" />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+        <label>Source<input name="source" defaultValue={source} maxLength={200} placeholder="e.g. INEC register of voters, 2026" /></label>
+        <button className="pri">Save registered voters</button>
+      </form>
     </Shell>
   );
 }

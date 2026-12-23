@@ -7,7 +7,7 @@ The earlier sample-data prototype is at `/demo.html`.
 ## Setup
 
 1. Create a project at supabase.com.
-2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql`, `005_ai.sql`, `006_lga_and_media.sql`, `007_admin_settings.sql` and `008_accounts.sql`.
+2. SQL Editor: run `supabase/migrations/001_profiles.sql`, then `002_reports.sql`, `003_approvals.sql`, `004_irev.sql`, `005_ai.sql`, `006_lga_and_media.sql`, `007_admin_settings.sql`, `008_accounts.sql` and `009_candidates_register.sql`.
 3. Authentication settings: turn **off** "Allow new users to sign up".
 4. Authentication > Users > Add user: create your own account (auto-confirm it).
 5. SQL Editor: put your email, name and phone in `supabase/make-first-admin.sql` and run it.
@@ -19,7 +19,8 @@ The earlier sample-data prototype is at `/demo.html`.
      `@FirstName!Surname` (e.g. `@Abayomi!Dele`), and they must choose their own when they first sign in.
      "Forgot password?" on the sign-in page alerts the admins, who call the person and press Reset password.
    - **Parties**: INEC's 22 registered parties are pre-filled. Hide those not on the ballot, edit names, add, import or delete.
-   - **Settings**: choose priority LGAs for IReV checks, and set the AI provider and key.
+   - **Candidates**: type each party's candidate for President, each Senate district and each Reps constituency.
+   - **Settings**: choose priority LGAs for IReV checks, enter INEC's registered voters per LGA, and set the AI provider and key.
 
 ## AI features (optional)
 

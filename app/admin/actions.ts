@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/auth";
 import { adminClient } from "@/lib/supabase";
 import { isRole } from "@/lib/roles";
 import { cleanPhone, defaultPassword, phoneOk } from "@/lib/accounts";
-import { WARDS } from "@/lib/kogi";
+import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
 import { DEFAULT_MODEL, testConnection, type Provider } from "@/lib/ai";
 
 const go = (page: string, msg: string): never => redirect(`/admin${page}?msg=${msg}`);
@@ -159,4 +159,70 @@ export async function testAi(form: FormData) {
     ok = false;
   }
   settings(ok ? `testok-${provider}` : `testbad-${provider}`);
+}
+
+/* Candidates */
+
+const candidatesPage = (e: string, c: string, msg: string): never =>
+  redirect(`/admin/candidates?e=${e}&c=${encodeURIComponent(c)}&msg=${msg}`);
+
+function race(form: FormData) {
+  const election = String(form.get("e") ?? "") as Election;
+  const contest = String(form.get("c") ?? "");
+  if (!Object.hasOwn(ELECTIONS, election) || !Object.hasOwn(contests(election), contest)) redirect("/admin/candidates?msg=invalid");
+  return { election, contest };
+}
+
+/** Saves every name typed for one contest. A blank name removes that party's candidate. */
+export async function saveCandidates(form: FormData) {
+  await requireRole("admin");
+  const { election, contest } = race(form);
+  const db = adminClient();
+  const { data: list, error: listError } = await db.from("parties").select("code").eq("active", true);
+  if (listError) candidatesPage(election, contest, "failed");
+  const codes = (list ?? []).map((p) => p.code as string);
+  const named = codes.map((party) => ({ party, name: cleanName(form.get(`n-${party}`)) }));
+  const keep = named.filter((r) => r.name).map((r) => ({ election, contest, party: r.party, name: r.name, updated_at: new Date().toISOString() }));
+  const drop = named.filter((r) => !r.name).map((r) => r.party);
+  const saved = keep.length ? await db.from("candidates").upsert(keep) : { error: null };
+  const removed = drop.length ? await db.from("candidates").delete().eq("election", election).eq("contest", contest).in("party", drop) : { error: null };
+  candidatesPage(election, contest, saved.error || removed.error ? "failed" : "saved");
+}
+
+/** One candidate per line for the chosen contest: "APC, Ahmed Musa". Parties must be on the list. */
+export async function importCandidates(form: FormData) {
+  await requireRole("admin");
+  const { election, contest } = race(form);
+  const db = adminClient();
+  const { data: list } = await db.from("parties").select("code");
+  const known = new Set((list ?? []).map((p) => p.code as string));
+  const rows = String(form.get("list") ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((line) => {
+    const [code, ...rest] = line.split(/[,\t;|]/);
+    return { election, contest, party: code.trim().toUpperCase(), name: cleanName(rest.join(" ")), updated_at: new Date().toISOString() };
+  });
+  if (!rows.length || rows.length > 50 || rows.some((r) => !known.has(r.party) || !r.name)) candidatesPage(election, contest, "badimport");
+  const { error } = await db.from("candidates").upsert(rows);
+  candidatesPage(election, contest, error ? "failed" : "imported");
+}
+
+/* Register of voters */
+
+/** Registered voters per LGA from INEC. A blank box removes that LGA's figure. */
+export async function saveRegister(form: FormData) {
+  await requireRole("admin");
+  const source = text(form.get("source"), 200);
+  const keep: { lga: string; registered: number; source: string; updated_at: string }[] = [];
+  const drop: string[] = [];
+  for (const lga of Object.keys(WARDS)) {
+    const raw = String(form.get(`r-${lga}`) ?? "").replace(/[,\s]/g, "");
+    if (!raw) { drop.push(lga); continue; }
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > 5000000) settings("badregister");
+    keep.push({ lga, registered: n, source, updated_at: new Date().toISOString() });
+  }
+  if (keep.length && !source) settings("nosource");
+  const db = adminClient();
+  const saved = keep.length ? await db.from("lga_register").upsert(keep) : { error: null };
+  const removed = drop.length ? await db.from("lga_register").delete().in("lga", drop) : { error: null };
+  settings(saved.error || removed.error ? "failed" : "register");
 }

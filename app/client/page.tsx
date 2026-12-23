@@ -8,6 +8,7 @@ import Refresh from "../Refresh";
 import Present from "./Present";
 import { aiReady } from "@/lib/ai";
 import { refreshBriefing } from "./brief";
+import { candidateBook, registerIssue, seatOf, type CandidateRow } from "@/lib/candidates";
 
 const n = (v: number) => v.toLocaleString("en-NG");
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(1)}%` : "–");
@@ -26,11 +27,15 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const seat = Object.hasOwn(seats, area) ? area : "";
 
   const db = await userClient();
-  const [reports, partyList, briefing] = await Promise.all([
+  const [reports, partyList, briefing, cands, reg] = await Promise.all([
     db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
     db.from("parties").select("code, name").eq("active", true).order("code"),
     db.from("briefings").select("body, written_at").eq("election", election).maybeSingle(),
+    db.from("candidates").select("election, contest, party, name").eq("election", election),
+    db.from("lga_register").select("lga, registered"),
   ]);
+  const book = candidateBook((cands.data ?? []) as CandidateRow[]);
+  const register = Object.fromEntries((reg.data ?? []).map((r) => [r.lga as string, r.registered as number]));
   const rows = (reports.data ?? []) as Approved[];
   const parties = (partyList.data ?? []).map((p) => p.code as string);
   const names = Object.fromEntries((partyList.data ?? []).map((p) => [p.code, p.name || p.code]));
@@ -48,6 +53,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const leads = t.lgasIn > 0 && first && first[1] > (second?.[1] ?? 0);
   // Senate and Reps are separate contests per seat: with no seat chosen, count seats led instead of adding votes up.
   const manySeats = election !== "president" && !lga && !seat;
+  // One race in view: its candidates' names go beside the parties.
+  const race = election === "president" ? "Kogi State" : seat || (lga ? seatOf(election, lga) : "");
+  const who = (p: string, inRace = race) => (inRace ? book(election, inRace, p) : "");
+  const named = !manySeats && t.ranked.some(([p]) => who(p));
   const seatWord = election === "senate" ? "districts" : "constituencies";
   const seatLeads: Record<string, number> = {};
   if (manySeats) for (const [, list] of breakdown) {
@@ -60,7 +69,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const ai = await aiReady();
 
   return (
-    <Shell me={me} title="Results report" actions={<span className="row"><span className="mut">Updated {updated} · refreshes every 30 s</span><Present /></span>}>
+    <Shell me={me} title="Results report" actions={<span className="row"><span className="mut">Updated {updated} · refreshes every 30 s</span><a className="btn" href={`/export/results?e=${election}`} download>Download CSV</a><Present /></span>}>
       <Refresh />
       <div className="report">
         <div className="slicers">
@@ -91,7 +100,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
               ) : (
               <div className="kpi"><div className="label">Leading</div>
                 <div className="value" style={{ display: "flex", alignItems: "center" }}>{leads ? <><span className="sw" style={{ background: color(first[0]), width: 14, height: 14 }} />{first[0]}</> : "–"}</div>
-                <div className="sub">{leads ? `by ${n(first[1] - (second?.[1] ?? 0))} votes` : t.lgasIn ? "level" : "no approved reports yet"}</div></div>
+                <div className="sub">{leads ? `${who(first[0]) ? `${who(first[0])}, ` : ""}by ${n(first[1] - (second?.[1] ?? 0))} votes` : t.lgasIn ? "level" : "no approved reports yet"}</div></div>
               )}
               <div className="kpi"><div className="label">Valid votes</div><div className="value">{n(t.valid)}</div><div className="sub">in reported LGAs</div></div>
               <div className="kpi"><div className="label">Turnout</div><div className="value">{pct(t.accredited, t.registered)}</div><div className="sub">{n(t.accredited)} of {n(t.registered)} registered</div></div>
@@ -106,8 +115,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                 {t.ranked.map(([p, v]) => {
                   const share = t.valid ? (v / t.valid) * 100 : 0;
                   return (
-                    <div key={p} className="hbar" data-tip={`${names[p] ?? p}\n${n(v)} votes · ${share.toFixed(1)}%`}>
-                      <b><span className="sw" style={{ background: color(p) }} />{p}</b>
+                    <div key={p} className={named ? "hbar named" : "hbar"} data-tip={`${who(p) ? `${who(p)}\n` : ""}${names[p] ?? p}\n${n(v)} votes · ${share.toFixed(1)}%`}>
+                      <b><span className="sw" style={{ background: color(p) }} />{p}{named && <span className="who">{who(p) || "No name on file"}</span>}</b>
                       <div className="track"><div className="fill" style={{ width: `${share}%`, background: color(p) }} /></div>
                       <span className="val">{n(v)} · {share.toFixed(1)}%</span>
                     </div>
@@ -120,11 +129,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                   <h2 id="by">{election === "president" ? "By senatorial district" : election === "senate" ? "By district (each its own contest)" : "By constituency (each its own contest)"}</h2>
                   {breakdown.map(([g, list]) => {
                     const x = tally(rows, list, parties);
+                    const top = x.lgasIn && x.ranked[0][1] > (x.ranked[1]?.[1] ?? 0) && election !== "president" ? who(x.ranked[0][0], g) : "";
                     return (
                       <div key={g} style={{ margin: "10px 0 14px" }}>
                         <div className="row" style={{ marginBottom: 4 }}>
                           <Link href={election === "president" ? href("") : href(g)}><b>{g}</b></Link>
-                          <span className="mut">{summary(x)} · LGAs {x.lgasIn}/{x.lgasAll}</span>
+                          <span className="mut">{summary(x)}{top && ` (${top})`} · LGAs {x.lgasIn}/{x.lgasAll}</span>
                         </div>
                         <div className="stack" role="img" aria-label={`${g}: ${x.ranked.map(([p, v]) => `${p} ${n(v)}`).join(", ")}`}>
                           {x.valid > 0 && x.ranked.filter(([, v]) => v > 0).map(([p, v]) => (
@@ -160,7 +170,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                       {list.map((l) => {
                         const x = perLga.find((r) => r.l === l)!.t;
                         const [a, b] = x.ranked;
-                        const tip = x.lgasIn ? `${l}: ${a[0]} ${n(a[1])}${b ? `, ${b[0]} ${n(b[1])}` : ""}` : `${l}: not reported`;
+                        const lead = who(a[0], seatOf(election, l));
+                        const tip = x.lgasIn ? `${l}: ${a[0]}${lead ? ` (${lead})` : ""} ${n(a[1])}${b ? `, ${b[0]} ${n(b[1])}` : ""}` : `${l}: not reported`;
                         const level = x.lgasIn > 0 && a[1] === (b?.[1] ?? 0);
                         return (
                           <Link key={l} href={href(l)} className="tile" data-tip={tip}
@@ -182,9 +193,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
 
               <section className="card s12 scroll" aria-labelledby="tbl">
                 <h2 id="tbl">Results by local government</h2>
+                {(() => {
+                  const flagged = perLga.filter(({ l, row }) => row && registerIssue(register, l, row.registered, row.accredited)).length;
+                  return flagged ? <p className="bad">{flagged} reported {flagged === 1 ? "LGA does" : "LGAs do"} not match INEC&apos;s register. Hover over &quot;Check&quot; for details.</p> : null;
+                })()}
                 <table>
                   <thead><tr>
-                    <th scope="col">LGA</th><th scope="col">Status</th><th scope="col">Leader</th><th scope="col" className="n">Margin</th><th scope="col" className="n">Turnout</th>
+                    <th scope="col">LGA</th><th scope="col">Status</th><th scope="col">Leader</th><th scope="col" className="n">Margin</th><th scope="col" className="n">Turnout</th><th scope="col">Register check</th>
                     {parties.map((p) => <th key={p} scope="col" className="n">{p}</th>)}
                     <th scope="col" className="n">Rejected</th>
                   </tr></thead>
@@ -200,6 +215,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
                           <td>{level ? "Level" : x.lgasIn ? <><span className="sw" style={{ background: color(a[0]) }} />{a[0]}</> : "–"}</td>
                           <td className="n">{x.lgasIn ? n(a[1] - (b?.[1] ?? 0)) : "–"}</td>
                           <td className="n">{row ? pct(row.accredited, row.registered) : "–"}</td>
+                          {(() => {
+                            const issue = row ? registerIssue(register, l, row.registered, row.accredited) : "";
+                            return <td className={issue ? "bad" : "mut"} data-tip={issue || undefined}>{!row ? "–" : !register[l] ? "No register" : issue ? "Check" : "OK"}</td>;
+                          })()}
                           {parties.map((p) => <td key={p} className="n">{x.lgasIn ? n(by[p] ?? 0) : "–"}</td>)}
                           <td className="n">{row ? n(row.rejected) : "–"}</td>
                         </tr>

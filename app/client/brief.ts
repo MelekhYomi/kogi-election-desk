@@ -6,6 +6,7 @@ import { aiReady, writeBriefing } from "@/lib/ai";
 import { compare, type FieldRow, type IrevWard } from "@/lib/compare";
 import { contests, ELECTIONS, WARDS, type Election } from "@/lib/kogi";
 import { tally, type Approved } from "@/lib/tally";
+import { candidateBook, type CandidateRow } from "@/lib/candidates";
 
 export async function refreshBriefing(form: FormData) {
   await requireRole("supervisor", "admin");
@@ -14,18 +15,20 @@ export async function refreshBriefing(form: FormData) {
   let msg = "failed";
   try {
     const db = await userClient();
-    const [reports, parties, irev] = await Promise.all([
+    const [reports, parties, irev, cands] = await Promise.all([
       db.from("reports").select("lga, ward, registered, accredited, rejected, votes").eq("election", election).eq("status", "approved"),
       db.from("parties").select("code").eq("active", true),
       db.from("irev_wards").select("*").eq("election", election),
+      db.from("candidates").select("election, contest, party, name").eq("election", election),
     ]);
+    const book = candidateBook((cands.data ?? []) as CandidateRow[]);
     if ((await aiReady()) && !reports.error && !parties.error && !irev.error) {
       const rows = reports.data as Approved[];
       const codes = parties.data.map((p) => p.code as string);
       // All arithmetic is done here; the AI only puts it into words.
       const facts = Object.entries(contests(election)).map(([name, lgas]) => {
         const t = tally(rows, lgas, codes);
-        return `${ELECTIONS[election]}, ${name}: ${t.lgasIn} of ${t.lgasAll} local governments reported. Votes: ${t.ranked.map(([p, v]) => `${p} ${v}`).join(", ")}.` +
+        return `${ELECTIONS[election]}, ${name}: ${t.lgasIn} of ${t.lgasAll} local governments reported. Votes: ${t.ranked.map(([p, v]) => `${p}${book(election, name, p) ? ` (${book(election, name, p)})` : ""} ${v}`).join(", ")}.` +
           (t.ranked.length > 1 ? ` Margin between first and second: ${t.ranked[0][1] - t.ranked[1][1]}.` : "") +
           ` LGAs with nothing approved: ${lgas.filter((l) => !rows.some((r) => r.lga === l)).join(", ") || "none"}.`;
       });

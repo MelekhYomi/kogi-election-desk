@@ -27,7 +27,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const count = (s: string) => lines.filter((l) => l.status === s).length;
 
   return (
-    <Shell me={me} title="Field vs IReV">
+    <Shell me={me} title="Field vs IReV" actions={me.role !== "client" ? <a className="btn" href={`/export/irev?e=${election}`} download>Download IReV sheets (CSV)</a> : undefined}>
       <Refresh />
       <nav className="tabs">
         {Object.entries(ELECTIONS).map(([k, v]) => <Link key={k} href={`/compare?e=${k}${all === "1" ? "&all=1" : ""}`} aria-current={k === election ? "page" : undefined}>{v}</Link>)}

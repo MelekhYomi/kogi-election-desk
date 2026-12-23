@@ -10,11 +10,13 @@ type Row = { id: number; election: Election; lga: string; status: string; return
 export default async function Page() {
   const me = await requireRole("agent", "admin");
   const db = await userClient();
-  const [parties, reports] = await Promise.all([
+  const [parties, reports, reg] = await Promise.all([
     db.from("parties").select("code").eq("active", true).order("code"),
     db.from("reports").select("id, election, lga, status, return_reason, sheet_path")
       .eq("entered_by", me.id).order("id", { ascending: false }).limit(30),
+    db.from("lga_register").select("lga, registered"),
   ]);
+  const register = Object.fromEntries((reg.data ?? []).map((x) => [x.lga as string, x.registered as number]));
   const codes = (parties.data ?? []).map((p) => p.code as string);
   const rows = (reports.data ?? []) as Row[];
 
@@ -24,7 +26,7 @@ export default async function Page() {
       <div>
       {codes.length === 0
         ? <div className="card">{parties.error ? "Could not load the party list. Reload the page." : "No parties yet. Ask your admin to add them."}</div>
-        : <EntryForm userId={me.id} parties={codes} ai={await aiReady()} />}
+        : <EntryForm userId={me.id} parties={codes} ai={await aiReady()} register={register} />}
       </div>
       <div className="card">
         <h2>My recent entries</h2>

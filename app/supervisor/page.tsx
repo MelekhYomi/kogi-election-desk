@@ -6,6 +6,7 @@ import Refresh from "../Refresh";
 import { review } from "./actions";
 import { checkPhoto } from "./check";
 import { aiReady } from "@/lib/ai";
+import { registerIssue } from "@/lib/candidates";
 
 const MESSAGES: Record<string, string> = {
   approved: "Approved.",
@@ -39,7 +40,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
     if (area) q = q.eq("lga", area);
     return status === "pending" ? q.order("id").limit(20) : q.order("reviewed_at", { ascending: false }).limit(10);
   };
-  const [pending, approved, people] = await Promise.all([list("pending"), list("approved"), db.from("profiles").select("id, full_name")]);
+  const [pending, approved, people, reg] = await Promise.all([
+    list("pending"), list("approved"), db.from("profiles").select("id, full_name"), db.from("lga_register").select("lga, registered"),
+  ]);
+  const register = Object.fromEntries((reg.data ?? []).map((x) => [x.lga as string, x.registered as number]));
   const names = new Map((people.data ?? []).map((p) => [p.id, p.full_name]));
 
   const checks = await db.from("ai_checks").select("report_id, readable, differences, notes")
@@ -64,7 +68,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
           <tr><td>Rejected</td><td>{n(r.rejected)}</td></tr>
           <tr><td>Accredited</td><td>{n(r.accredited)}</td></tr>
           <tr><td>Registered</td><td>{n(r.registered)}</td></tr>
+          {register[r.lga] ? <tr><td>INEC register</td><td>{n(register[r.lga])}</td></tr> : null}
         </tbody></table>
+        {(() => { const issue = registerIssue(register, r.lga, r.registered, r.accredited); return issue ? <p className="bad">{issue} Confirm with the field agent before approving.</p> : null; })()}
         {r.message && <p style={{ whiteSpace: "pre-wrap" }}><span className="mut">Agent&apos;s message:</span><br />{r.message}</p>}
         {url ? <a href={url} target="_blank" rel="noreferrer">Open the agent&apos;s file</a>
           : <p className="bad">{r.sheet_path ? "The file could not be loaded." : "No file attached. Confirm the figures against the message or by phone."}</p>}

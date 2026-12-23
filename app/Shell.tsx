@@ -8,12 +8,13 @@ import { signOut } from "./actions";
 type Item = [href: string, label: string, sub?: boolean];
 const REPORT: Item = ["/client", "Results report"], CMP: Item = ["/compare", "Field vs IReV"], NAT: Item = ["/national", "National picture"];
 const ENTER: Item = ["/agent", "Enter results"], IREV: Item = ["/irev", "IReV entry"], APPROVE: Item = ["/supervisor", "Approvals"];
-const ADMIN: Item[] = [["/admin", "Users", true], ["/admin/parties", "Parties", true], ["/admin/settings", "Settings", true]];
+const FEED: Item = ["/activity", "Activity"];
+const ADMIN: Item[] = [["/admin", "Users", true], ["/admin/parties", "Parties", true], ["/admin/candidates", "Candidates", true], ["/admin/settings", "Settings", true]];
 
 /** The side menu, grouped by what each role does. */
 const NAV: Record<Role, [group: string, items: Item[]][]> = {
-  admin: [["Results", [REPORT, CMP, NAT]], ["Desk work", [ENTER, APPROVE, IREV]], ["Admin", ADMIN]],
-  supervisor: [["Desk work", [APPROVE, IREV]], ["Results", [REPORT, CMP, NAT]]],
+  admin: [["Results", [REPORT, CMP, NAT]], ["Desk work", [ENTER, APPROVE, IREV, FEED]], ["Admin", ADMIN]],
+  supervisor: [["Desk work", [APPROVE, IREV, FEED]], ["Results", [REPORT, CMP, NAT]]],
   agent: [["Desk work", [ENTER, IREV]]],
   client: [["Results", [REPORT, CMP, NAT]]],
 };
